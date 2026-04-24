@@ -1,8 +1,11 @@
 import OpenAI
 import OpenAITesting
-import XCTest
+import Foundation
+import Testing
 
-final class OpenAITestingTests: XCTestCase {
+struct OpenAITestingTests {
+
+    @Test
     func testFakeTransportRecordsSendRequestsInOrder() async throws {
         let transport = FakeOpenAITransport()
         let firstRequest = makeRequest(path: "/first")
@@ -13,9 +16,10 @@ final class OpenAITestingTests: XCTestCase {
         _ = try await transport.send(firstRequest)
         _ = try await transport.send(secondRequest)
 
-        XCTAssertEqual(transport.requests, [firstRequest, secondRequest])
+        #expect(transport.requests == [firstRequest, secondRequest])
     }
 
+    @Test
     func testClearRequestsClearsRecordedRequestsAndDoesNotAffectQueues() async throws {
         let transport = FakeOpenAITransport()
         let firstRequest = makeRequest(path: "/first")
@@ -27,10 +31,11 @@ final class OpenAITestingTests: XCTestCase {
         transport.clearRequests()
         let receivedResponse = try await transport.send(secondRequest)
 
-        XCTAssertEqual(receivedResponse, response)
-        XCTAssertEqual(transport.requests, [secondRequest])
+        #expect(receivedResponse == response)
+        #expect(transport.requests == [secondRequest])
     }
 
+    @Test
     func testQueuedSendResponsesAreFIFO() async throws {
         let transport = FakeOpenAITransport()
         let firstResponse = makeResponse(body: "first")
@@ -41,40 +46,43 @@ final class OpenAITestingTests: XCTestCase {
         let receivedFirstResponse = try await transport.send(makeRequest(path: "/first"))
         let receivedSecondResponse = try await transport.send(makeRequest(path: "/second"))
 
-        XCTAssertEqual(receivedFirstResponse, firstResponse)
-        XCTAssertEqual(receivedSecondResponse, secondResponse)
+        #expect(receivedFirstResponse == firstResponse)
+        #expect(receivedSecondResponse == secondResponse)
     }
 
+    @Test
     func testQueuedSendErrorsAreThrown() async {
         let transport = FakeOpenAITransport()
         transport.enqueueError(SampleError.sample)
 
         do {
             _ = try await transport.send(makeRequest())
-            XCTFail("Expected send to throw")
+            Issue.record("Expected send to throw")
         } catch let error as SampleError {
-            XCTAssertEqual(error, .sample)
+            #expect(error == .sample)
         } catch {
-            XCTFail("Unexpected error: \(error)")
+            Issue.record("Unexpected error: \(error)")
         }
     }
 
+    @Test
     func testEmptySendQueueThrowsNoQueuedSendResultAndRecordsRequest() async {
         let transport = FakeOpenAITransport()
         let request = makeRequest()
 
         do {
             _ = try await transport.send(request)
-            XCTFail("Expected send to throw")
+            Issue.record("Expected send to throw")
         } catch let error as FakeOpenAITransportError {
-            XCTAssertEqual(error, .noQueuedSendResult)
+            #expect(error == .noQueuedSendResult)
         } catch {
-            XCTFail("Unexpected error: \(error)")
+            Issue.record("Unexpected error: \(error)")
         }
 
-        XCTAssertEqual(transport.requests, [request])
+        #expect(transport.requests == [request])
     }
 
+    @Test
     func testQueuedStreamChunksAreEmittedFIFOAndFinish() async throws {
         let transport = FakeOpenAITransport()
         let chunks = [
@@ -86,39 +94,42 @@ final class OpenAITestingTests: XCTestCase {
 
         let receivedChunks = try await collect(transport.stream(makeRequest()))
 
-        XCTAssertEqual(receivedChunks, chunks)
+        #expect(receivedChunks == chunks)
     }
 
+    @Test
     func testQueuedStreamErrorsAreThrownByIteration() async {
         let transport = FakeOpenAITransport()
         transport.enqueueStreamError(SampleError.sample)
 
         do {
             _ = try await collect(transport.stream(makeRequest()))
-            XCTFail("Expected stream iteration to throw")
+            Issue.record("Expected stream iteration to throw")
         } catch let error as SampleError {
-            XCTAssertEqual(error, .sample)
+            #expect(error == .sample)
         } catch {
-            XCTFail("Unexpected error: \(error)")
+            Issue.record("Unexpected error: \(error)")
         }
     }
 
+    @Test
     func testEmptyStreamQueueFailsWithNoQueuedStreamResultAndRecordsRequest() async {
         let transport = FakeOpenAITransport()
         let request = makeRequest()
 
         do {
             _ = try await collect(transport.stream(request))
-            XCTFail("Expected stream iteration to throw")
+            Issue.record("Expected stream iteration to throw")
         } catch let error as FakeOpenAITransportError {
-            XCTAssertEqual(error, .noQueuedStreamResult)
+            #expect(error == .noQueuedStreamResult)
         } catch {
-            XCTFail("Unexpected error: \(error)")
+            Issue.record("Unexpected error: \(error)")
         }
 
-        XCTAssertEqual(transport.requests, [request])
+        #expect(transport.requests == [request])
     }
 
+    @Test
     func testStreamRequestsRecordedImmediatelyWhenStreamIsCalledBeforeIteration() {
         let transport = FakeOpenAITransport()
         let request = makeRequest()
@@ -126,9 +137,10 @@ final class OpenAITestingTests: XCTestCase {
 
         _ = transport.stream(request)
 
-        XCTAssertEqual(transport.requests, [request])
+        #expect(transport.requests == [request])
     }
 
+    @Test
     func testFakeTransportSatisfiesSendableCompileHelper() {
         assertSendable(FakeOpenAITransport())
     }

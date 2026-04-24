@@ -3,9 +3,9 @@ import Foundation
 #if canImport(FoundationNetworking)
 import FoundationNetworking
 #endif
-import XCTest
+import Testing
 
-final class OpenAITests: XCTestCase {
+struct OpenAITests {
     private final class LockedValue<Value>: @unchecked Sendable {
         private let lock = NSLock()
         private var value: Value
@@ -124,8 +124,9 @@ final class OpenAITests: XCTestCase {
         }
     }
 
+    @Test
     func testHTTPValueTypesCanBeConstructedPublicly() throws {
-        let url = try XCTUnwrap(URL(string: "https://api.openai.com/v1/responses"))
+        let url = try #require(URL(string: "https://api.openai.com/v1/responses"))
         let requestBody = Data("request".utf8)
         let responseBody = Data("response".utf8)
         let chunkData = Data("chunk".utf8)
@@ -143,16 +144,17 @@ final class OpenAITests: XCTestCase {
         )
         let chunk = OpenAIStreamChunk(data: chunkData)
 
-        XCTAssertEqual(request.method, "POST")
-        XCTAssertEqual(request.url, url)
-        XCTAssertEqual(request.headers, ["Content-Type": "application/json"])
-        XCTAssertEqual(request.body, requestBody)
-        XCTAssertEqual(response.statusCode, 200)
-        XCTAssertEqual(response.headers, ["x-request-id": "req_123"])
-        XCTAssertEqual(response.body, responseBody)
-        XCTAssertEqual(chunk.data, chunkData)
+        #expect(request.method == "POST")
+        #expect(request.url == url)
+        #expect(request.headers == ["Content-Type": "application/json"])
+        #expect(request.body == requestBody)
+        #expect(response.statusCode == 200)
+        #expect(response.headers == ["x-request-id": "req_123"])
+        #expect(response.body == responseBody)
+        #expect(chunk.data == chunkData)
     }
 
+    @Test
     func testRequestIDExtractsLowercaseHeader() {
         let response = OpenAIHTTPResponse(
             statusCode: 200,
@@ -160,9 +162,10 @@ final class OpenAITests: XCTestCase {
             body: Data()
         )
 
-        XCTAssertEqual(response.requestID, "req_lower")
+        #expect(response.requestID == "req_lower")
     }
 
+    @Test
     func testRequestIDExtractsMixedCaseHeader() {
         let response = OpenAIHTTPResponse(
             statusCode: 200,
@@ -170,9 +173,10 @@ final class OpenAITests: XCTestCase {
             body: Data()
         )
 
-        XCTAssertEqual(response.requestID, "req_mixed")
+        #expect(response.requestID == "req_mixed")
     }
 
+    @Test
     func testRequestIDDoesNotFoldNonASCIIHeaderName() {
         let response = OpenAIHTTPResponse(
             statusCode: 200,
@@ -180,19 +184,20 @@ final class OpenAITests: XCTestCase {
             body: Data()
         )
 
-        XCTAssertNil(response.requestID)
+        #expect(response.requestID == nil)
     }
 
+    @Test
     func testAPIStatusErrorMakeDecodesStandardErrorPayload() {
         let body = Data(#"{"error":{"message":"bad","type":"invalid_request_error","param":null,"code":"x"}}"#.utf8)
         let response = OpenAIHTTPResponse(statusCode: 400, headers: [:], body: body)
 
         let statusError = OpenAIAPIStatusError.make(from: response)
 
-        XCTAssertEqual(statusError.statusCode, 400)
-        XCTAssertEqual(statusError.response, response)
-        XCTAssertEqual(statusError.body, body)
-        XCTAssertEqual(statusError.error, OpenAIError(
+        #expect(statusError.statusCode == 400)
+        #expect(statusError.response == response)
+        #expect(statusError.body == body)
+        #expect(statusError.error == OpenAIError(
             message: "bad",
             type: "invalid_request_error",
             param: nil,
@@ -200,37 +205,41 @@ final class OpenAITests: XCTestCase {
         ))
     }
 
+    @Test
     func testAPIStatusErrorMakeReturnsNilErrorForInvalidJSONAndPreservesRawBody() {
         let body = Data("not-json".utf8)
         let response = OpenAIHTTPResponse(statusCode: 500, headers: [:], body: body)
 
         let statusError = OpenAIAPIStatusError.make(from: response)
 
-        XCTAssertNil(statusError.error)
-        XCTAssertEqual(statusError.statusCode, 500)
-        XCTAssertEqual(statusError.body, body)
+        #expect(statusError.error == nil)
+        #expect(statusError.statusCode == 500)
+        #expect(statusError.body == body)
     }
 
+    @Test
     func testAPIStatusErrorMakeReturnsNilErrorForMissingMessageAndPreservesRawBody() {
         let body = Data(#"{"error":{"type":"invalid_request_error","param":null,"code":"x"}}"#.utf8)
         let response = OpenAIHTTPResponse(statusCode: 400, headers: [:], body: body)
 
         let statusError = OpenAIAPIStatusError.make(from: response)
 
-        XCTAssertNil(statusError.error)
-        XCTAssertEqual(statusError.body, body)
+        #expect(statusError.error == nil)
+        #expect(statusError.body == body)
     }
 
+    @Test
     func testAPIStatusErrorMakeReturnsNilErrorForNullMessageAndPreservesRawBody() {
         let body = Data(#"{"error":{"message":null,"type":"invalid_request_error","param":null,"code":"x"}}"#.utf8)
         let response = OpenAIHTTPResponse(statusCode: 400, headers: [:], body: body)
 
         let statusError = OpenAIAPIStatusError.make(from: response)
 
-        XCTAssertNil(statusError.error)
-        XCTAssertEqual(statusError.body, body)
+        #expect(statusError.error == nil)
+        #expect(statusError.body == body)
     }
 
+    @Test
     func testAPIStatusErrorCopiesRequestID() {
         let response = OpenAIHTTPResponse(
             statusCode: 429,
@@ -240,11 +249,12 @@ final class OpenAITests: XCTestCase {
 
         let statusError = OpenAIAPIStatusError.make(from: response)
 
-        XCTAssertEqual(statusError.requestID, "req_status")
+        #expect(statusError.requestID == "req_status")
     }
 
+    @Test
     func testLocalTransportConformanceSendsConfiguredResponse() async throws {
-        let url = try XCTUnwrap(URL(string: "https://api.openai.com/v1/responses"))
+        let url = try #require(URL(string: "https://api.openai.com/v1/responses"))
         let configuredResponse = OpenAIHTTPResponse(
             statusCode: 200,
             headers: ["x-request-id": "req_transport"],
@@ -255,11 +265,12 @@ final class OpenAITests: XCTestCase {
 
         let response = try await transport.send(request)
 
-        XCTAssertEqual(response, configuredResponse)
+        #expect(response == configuredResponse)
     }
 
+    @Test
     func testLocalTransportReturnsRaw429ResponseWithoutThrowingOrDecoding() async throws {
-        let url = try XCTUnwrap(URL(string: "https://api.openai.com/v1/responses"))
+        let url = try #require(URL(string: "https://api.openai.com/v1/responses"))
         let rawBody = Data("rate-limited".utf8)
         let configuredResponse = OpenAIHTTPResponse(
             statusCode: 429,
@@ -271,14 +282,15 @@ final class OpenAITests: XCTestCase {
 
         let response = try await transport.send(request)
 
-        XCTAssertEqual(response.statusCode, 429)
-        XCTAssertEqual(response.headers, ["x-request-id": "req_429"])
-        XCTAssertEqual(response.body, rawBody)
-        XCTAssertEqual(response, configuredResponse)
+        #expect(response.statusCode == 429)
+        #expect(response.headers == ["x-request-id": "req_429"])
+        #expect(response.body == rawBody)
+        #expect(response == configuredResponse)
     }
 
+    @Test
     func testLocalTransportStreamFinishesWithZeroChunks() async throws {
-        let url = try XCTUnwrap(URL(string: "https://api.openai.com/v1/responses"))
+        let url = try #require(URL(string: "https://api.openai.com/v1/responses"))
         let configuredResponse = OpenAIHTTPResponse(statusCode: 200, headers: [:], body: Data())
         let transport = LocalTransport(response: configuredResponse)
         let request = OpenAIHTTPRequest(method: "GET", url: url, headers: [:], body: nil)
@@ -288,51 +300,58 @@ final class OpenAITests: XCTestCase {
             chunks.append(chunk)
         }
 
-        XCTAssertTrue(chunks.isEmpty)
+        #expect(chunks.isEmpty)
     }
 
+    @Test
     func testConfigurationDefaultInitializerUsesDefaultBaseURL() throws {
         let configuration = OpenAIConfiguration(apiKey: "key")
 
-        XCTAssertEqual(configuration.baseURL, OpenAIConfiguration.defaultBaseURL)
-        XCTAssertEqual(configuration.baseURL.absoluteString, "https://api.openai.com/v1/")
+        #expect(configuration.baseURL == OpenAIConfiguration.defaultBaseURL)
+        #expect(configuration.baseURL.absoluteString == "https://api.openai.com/v1/")
     }
 
+    @Test
     func testConfigurationNormalizesPathlessHost() throws {
-        let url = try XCTUnwrap(URL(string: "https://example.test"))
+        let url = try #require(URL(string: "https://example.test"))
         let configuration = OpenAIConfiguration(apiKey: "key", baseURL: url)
 
-        XCTAssertEqual(configuration.baseURL.absoluteString, "https://example.test/")
+        #expect(configuration.baseURL.absoluteString == "https://example.test/")
     }
 
+    @Test
     func testConfigurationNormalizesPath() throws {
-        let url = try XCTUnwrap(URL(string: "https://example.test/v1"))
+        let url = try #require(URL(string: "https://example.test/v1"))
         let configuration = OpenAIConfiguration(apiKey: "key", baseURL: url)
 
-        XCTAssertEqual(configuration.baseURL.absoluteString, "https://example.test/v1/")
+        #expect(configuration.baseURL.absoluteString == "https://example.test/v1/")
     }
 
+    @Test
     func testConfigurationLeavesAlreadyNormalizedPathUnchanged() throws {
-        let url = try XCTUnwrap(URL(string: "https://example.test/v1/"))
+        let url = try #require(URL(string: "https://example.test/v1/"))
         let configuration = OpenAIConfiguration(apiKey: "key", baseURL: url)
 
-        XCTAssertEqual(configuration.baseURL, url)
+        #expect(configuration.baseURL == url)
     }
 
+    @Test
     func testConfigurationPreservesPercentEncodedPath() throws {
-        let url = try XCTUnwrap(URL(string: "https://example.test/api%20root"))
+        let url = try #require(URL(string: "https://example.test/api%20root"))
         let configuration = OpenAIConfiguration(apiKey: "key", baseURL: url)
 
-        XCTAssertEqual(configuration.baseURL.absoluteString, "https://example.test/api%20root/")
+        #expect(configuration.baseURL.absoluteString == "https://example.test/api%20root/")
     }
 
+    @Test
     func testConfigurationPreservesQueryAndFragment() throws {
-        let url = try XCTUnwrap(URL(string: "https://example.test/api?x=1#frag"))
+        let url = try #require(URL(string: "https://example.test/api?x=1#frag"))
         let configuration = OpenAIConfiguration(apiKey: "key", baseURL: url)
 
-        XCTAssertEqual(configuration.baseURL.absoluteString, "https://example.test/api/?x=1#frag")
+        #expect(configuration.baseURL.absoluteString == "https://example.test/api/?x=1#frag")
     }
 
+    @Test
     func testConfigurationPreservesCredentialsAndScope() throws {
         let configuration = OpenAIConfiguration(
             apiKey: "key",
@@ -340,20 +359,22 @@ final class OpenAITests: XCTestCase {
             project: "proj_123"
         )
 
-        XCTAssertEqual(configuration.apiKey, "key")
-        XCTAssertEqual(configuration.organization, "org_123")
-        XCTAssertEqual(configuration.project, "proj_123")
+        #expect(configuration.apiKey == "key")
+        #expect(configuration.organization == "org_123")
+        #expect(configuration.project == "proj_123")
     }
 
+    @Test
     func testConfigurationDefaultsOrganizationAndProjectToNil() {
         let configuration = OpenAIConfiguration(apiKey: "key")
 
-        XCTAssertNil(configuration.organization)
-        XCTAssertNil(configuration.project)
+        #expect(configuration.organization == nil)
+        #expect(configuration.project == nil)
     }
 
+    @Test
     func testConfigurationEquatableIncludesFields() throws {
-        let baseURL = try XCTUnwrap(URL(string: "https://example.test/v1"))
+        let baseURL = try #require(URL(string: "https://example.test/v1"))
         let configuration = OpenAIConfiguration(
             apiKey: "key",
             baseURL: baseURL,
@@ -373,12 +394,13 @@ final class OpenAITests: XCTestCase {
             project: "proj_123"
         )
 
-        XCTAssertEqual(configuration, same)
-        XCTAssertNotEqual(configuration, different)
+        #expect(configuration == same)
+        #expect(configuration != different)
     }
 
+    @Test
     func testStage2TypesAreSendable() throws {
-        let url = try XCTUnwrap(URL(string: "https://api.openai.com/v1/responses"))
+        let url = try #require(URL(string: "https://api.openai.com/v1/responses"))
 
         assertSendable(OpenAIHTTPRequest(method: "GET", url: url, headers: [:], body: nil))
         assertSendable(OpenAIHTTPResponse(statusCode: 200, headers: [:], body: Data()))
@@ -395,8 +417,9 @@ final class OpenAITests: XCTestCase {
         assertSendable(OpenAIConfiguration(apiKey: "key"))
     }
 
+    @Test
     func testClientAPIKeyInitializerStoresConfiguration() throws {
-        let baseURL = try XCTUnwrap(URL(string: "https://example.test/api"))
+        let baseURL = try #require(URL(string: "https://example.test/api"))
         let transport = RecordingTransport(response: OpenAIHTTPResponse(statusCode: 200, headers: [:], body: Data()))
         let client = OpenAIClient(
             apiKey: "key",
@@ -406,7 +429,7 @@ final class OpenAITests: XCTestCase {
             transport: transport
         )
 
-        XCTAssertEqual(client.configuration, OpenAIConfiguration(
+        #expect(client.configuration == OpenAIConfiguration(
             apiKey: "key",
             baseURL: baseURL,
             organization: "org_123",
@@ -414,65 +437,74 @@ final class OpenAITests: XCTestCase {
         ))
     }
 
+    @Test
     func testClientConfigurationInitializerStoresConfiguration() throws {
-        let baseURL = try XCTUnwrap(URL(string: "https://example.test/custom"))
+        let baseURL = try #require(URL(string: "https://example.test/custom"))
         let configuration = OpenAIConfiguration(apiKey: "key", baseURL: baseURL)
         let transport = RecordingTransport(response: OpenAIHTTPResponse(statusCode: 200, headers: [:], body: Data()))
 
         let client = OpenAIClient(configuration: configuration, transport: transport)
 
-        XCTAssertEqual(client.configuration, configuration)
+        #expect(client.configuration == configuration)
     }
 
+    @Test
     func testClientIsSendable() {
         let transport = RecordingTransport(response: OpenAIHTTPResponse(statusCode: 200, headers: [:], body: Data()))
 
         assertSendable(OpenAIClient(apiKey: "key", transport: transport))
     }
 
+    @Test
     func testClientJoinsTrailingSlashBaseWithPathWithoutSlash() async throws {
         let request = try await recordedRequest(baseURL: "https://example.test/v1/", path: "responses")
 
-        XCTAssertEqual(request.url.absoluteString, "https://example.test/v1/responses")
+        #expect(request.url.absoluteString == "https://example.test/v1/responses")
     }
 
+    @Test
     func testClientJoinsNormalizedBaseWithoutTrailingSlashFromConfiguration() async throws {
         let request = try await recordedRequest(baseURL: "https://example.test/v1", path: "responses")
 
-        XCTAssertEqual(request.url.absoluteString, "https://example.test/v1/responses")
+        #expect(request.url.absoluteString == "https://example.test/v1/responses")
     }
 
+    @Test
     func testClientJoinsPathWithLeadingSlash() async throws {
         let request = try await recordedRequest(baseURL: "https://example.test/v1/", path: "/responses")
 
-        XCTAssertEqual(request.url.absoluteString, "https://example.test/v1/responses")
+        #expect(request.url.absoluteString == "https://example.test/v1/responses")
     }
 
+    @Test
     func testClientPreservesNestedBasePath() async throws {
         let request = try await recordedRequest(baseURL: "https://example.test/root/v1/", path: "responses")
 
-        XCTAssertEqual(request.url.absoluteString, "https://example.test/root/v1/responses")
+        #expect(request.url.absoluteString == "https://example.test/root/v1/responses")
     }
 
+    @Test
     func testClientPreservesBaseQueryAndAppendsPathQueryAfterIt() async throws {
         let request = try await recordedRequest(
             baseURL: "https://example.test/v1?api-version=1#discard",
             path: "/responses?limit=1&after=abc"
         )
 
-        XCTAssertEqual(request.url.absoluteString, "https://example.test/v1/responses?api-version=1&limit=1&after=abc")
-        XCTAssertNil(URLComponents(url: request.url, resolvingAgainstBaseURL: false)?.fragment)
+        #expect(request.url.absoluteString == "https://example.test/v1/responses?api-version=1&limit=1&after=abc")
+        #expect(URLComponents(url: request.url, resolvingAgainstBaseURL: false)?.fragment == nil)
     }
 
+    @Test
     func testClientPreservesPercentEncodedPathContent() async throws {
         let request = try await recordedRequest(
             baseURL: "https://example.test/api%20root/",
             path: "files%2Ffine"
         )
 
-        XCTAssertEqual(request.url.absoluteString, "https://example.test/api%20root/files%2Ffine")
+        #expect(request.url.absoluteString == "https://example.test/api%20root/files%2Ffine")
     }
 
+    @Test
     func testClientAppliesManagedHeadersAndPreservesNonConflictingCallerHeader() async throws {
         let body = Data("{}".utf8)
         let response = OpenAIHTTPResponse(statusCode: 200, headers: [:], body: Data())
@@ -492,15 +524,16 @@ final class OpenAITests: XCTestCase {
         )
 
         let requests = await transport.recordedRequests()
-        let request = try XCTUnwrap(requests.first)
-        XCTAssertEqual(request.headers["Authorization"], "Bearer key")
-        XCTAssertEqual(request.headers["OpenAI-Organization"], "org_123")
-        XCTAssertEqual(request.headers["OpenAI-Project"], "proj_123")
-        XCTAssertEqual(request.headers["Accept"], "application/json")
-        XCTAssertEqual(request.headers["Content-Type"], "application/json")
-        XCTAssertEqual(request.headers["X-Custom-Header"], "kept")
+        let request = try #require(requests.first)
+        #expect(request.headers["Authorization"] == "Bearer key")
+        #expect(request.headers["OpenAI-Organization"] == "org_123")
+        #expect(request.headers["OpenAI-Project"] == "proj_123")
+        #expect(request.headers["Accept"] == "application/json")
+        #expect(request.headers["Content-Type"] == "application/json")
+        #expect(request.headers["X-Custom-Header"] == "kept")
     }
 
+    @Test
     func testClientReplacesConflictingCallerHeadersWithCanonicalManagedHeadersOnly() async throws {
         let body = Data("{}".utf8)
         let response = OpenAIHTTPResponse(statusCode: 200, headers: [:], body: Data())
@@ -526,19 +559,20 @@ final class OpenAITests: XCTestCase {
         )
 
         let requests = await transport.recordedRequests()
-        let request = try XCTUnwrap(requests.first)
-        XCTAssertEqual(request.headers["Authorization"], "Bearer key")
-        XCTAssertEqual(request.headers["OpenAI-Organization"], "org_123")
-        XCTAssertEqual(request.headers["OpenAI-Project"], "proj_123")
-        XCTAssertEqual(request.headers["Accept"], "application/json")
-        XCTAssertEqual(request.headers["Content-Type"], "application/json")
-        XCTAssertNil(request.headers["authorization"])
-        XCTAssertNil(request.headers["OPENAI-ORGANIZATION"])
-        XCTAssertNil(request.headers["openai-project"])
-        XCTAssertNil(request.headers["accept"])
-        XCTAssertNil(request.headers["content-type"])
+        let request = try #require(requests.first)
+        #expect(request.headers["Authorization"] == "Bearer key")
+        #expect(request.headers["OpenAI-Organization"] == "org_123")
+        #expect(request.headers["OpenAI-Project"] == "proj_123")
+        #expect(request.headers["Accept"] == "application/json")
+        #expect(request.headers["Content-Type"] == "application/json")
+        #expect(request.headers["authorization"] == nil)
+        #expect(request.headers["OPENAI-ORGANIZATION"] == nil)
+        #expect(request.headers["openai-project"] == nil)
+        #expect(request.headers["accept"] == nil)
+        #expect(request.headers["content-type"] == nil)
     }
 
+    @Test
     func testClientDoesNotSetContentTypeWhenBodyIsNil() async throws {
         let response = OpenAIHTTPResponse(statusCode: 200, headers: [:], body: Data())
         let transport = RecordingTransport(response: response)
@@ -547,11 +581,12 @@ final class OpenAITests: XCTestCase {
         _ = try await client.send(method: "GET", path: "models", headers: ["content-type": "text/plain"], body: nil)
 
         let requests = await transport.recordedRequests()
-        let request = try XCTUnwrap(requests.first)
-        XCTAssertNil(request.headers["Content-Type"])
-        XCTAssertNil(request.headers["content-type"])
+        let request = try #require(requests.first)
+        #expect(request.headers["Content-Type"] == nil)
+        #expect(request.headers["content-type"] == nil)
     }
 
+    @Test
     func testClientMissingAPIKeyThrowsBeforeSending() async throws {
         let response = OpenAIHTTPResponse(statusCode: 200, headers: [:], body: Data())
         let transport = RecordingTransport(response: response)
@@ -559,17 +594,18 @@ final class OpenAITests: XCTestCase {
 
         do {
             _ = try await client.send(method: "GET", path: "models")
-            XCTFail("Expected missing API key error")
+            Issue.record("Expected missing API key error")
         } catch let error as OpenAIClient.OpenAIClientError {
-            XCTAssertEqual(error, .missingAPIKey)
+            #expect(error == .missingAPIKey)
         } catch {
-            XCTFail("Unexpected error: \(error)")
+            Issue.record("Unexpected error: \(error)")
         }
 
         let requests = await transport.recordedRequests()
-        XCTAssertTrue(requests.isEmpty)
+        #expect(requests.isEmpty)
     }
 
+    @Test
     func testClientReturnsExactRaw2xxResponse() async throws {
         let rawBody = Data(#"{"opaque":true}"#.utf8)
         let response = OpenAIHTTPResponse(statusCode: 204, headers: ["x-response": "raw"], body: rawBody)
@@ -578,9 +614,10 @@ final class OpenAITests: XCTestCase {
 
         let result = try await client.send(method: "POST", path: "responses", body: Data("{}".utf8))
 
-        XCTAssertEqual(result, response)
+        #expect(result == response)
     }
 
+    @Test
     func testClientThrowsStatusErrorForNon2xxPreservingResponseBodyRequestIDAndDecodedError() async throws {
         let body = Data(#"{"error":{"message":"bad request","type":"invalid_request_error","param":"input","code":"bad_input"}}"#.utf8)
         let response = OpenAIHTTPResponse(
@@ -593,32 +630,33 @@ final class OpenAITests: XCTestCase {
 
         do {
             _ = try await client.send(method: "POST", path: "responses", body: Data("{}".utf8))
-            XCTFail("Expected status error")
+            Issue.record("Expected status error")
         } catch let error as OpenAIAPIStatusError {
-            XCTAssertEqual(error.statusCode, 400)
-            XCTAssertEqual(error.response, response)
-            XCTAssertEqual(error.body, body)
-            XCTAssertEqual(error.requestID, "req_123")
-            XCTAssertEqual(error.error, OpenAIError(
+            #expect(error.statusCode == 400)
+            #expect(error.response == response)
+            #expect(error.body == body)
+            #expect(error.requestID == "req_123")
+            #expect(error.error == OpenAIError(
                 message: "bad request",
                 type: "invalid_request_error",
                 param: "input",
                 code: "bad_input"
             ))
         } catch {
-            XCTFail("Unexpected error: \(error)")
+            Issue.record("Unexpected error: \(error)")
         }
     }
 
+    @Test
     func testURLSessionTransportSendsMethodURLHeadersAndBody() async throws {
-        let url = try XCTUnwrap(URL(string: "https://example.test/v1/responses"))
+        let url = try #require(URL(string: "https://example.test/v1/responses"))
         let body = Data(#"{"input":"hello"}"#.utf8)
         let capturedRequest = LockedValue<URLRequest?>(nil)
-        let transport = makeURLSessionTransport { request in
+        let (transport, cleanup) = makeURLSessionTransport { request in
             capturedRequest.withLock { captured in
                 captured = request
             }
-            let response = try XCTUnwrap(HTTPURLResponse(
+            let response = try #require(HTTPURLResponse(
                 url: url,
                 statusCode: 200,
                 httpVersion: nil,
@@ -626,6 +664,7 @@ final class OpenAITests: XCTestCase {
             ))
             return (response, Data())
         }
+        defer { cleanup() }
         let request = OpenAIHTTPRequest(
             method: "POST",
             url: url,
@@ -635,19 +674,20 @@ final class OpenAITests: XCTestCase {
 
         _ = try await transport.send(request)
 
-        let recorded = try XCTUnwrap(capturedRequest.withLock { $0 })
-        XCTAssertEqual(recorded.httpMethod, "POST")
-        XCTAssertEqual(recorded.url, url)
-        XCTAssertEqual(recorded.value(forHTTPHeaderField: "Authorization"), "Bearer key")
-        XCTAssertEqual(recorded.value(forHTTPHeaderField: "Content-Type"), "application/json")
-        XCTAssertEqual(recorded.httpBodyStreamData(), body)
+        let recorded = try #require(capturedRequest.withLock { $0 })
+        #expect(recorded.httpMethod == "POST")
+        #expect(recorded.url == url)
+        #expect(recorded.value(forHTTPHeaderField: "Authorization") == "Bearer key")
+        #expect(recorded.value(forHTTPHeaderField: "Content-Type") == "application/json")
+        #expect(recorded.httpBodyStreamData() == body)
     }
 
+    @Test
     func testURLSessionTransportReturnsRaw429ResponseWithoutThrowing() async throws {
-        let url = try XCTUnwrap(URL(string: "https://example.test/v1/responses"))
+        let url = try #require(URL(string: "https://example.test/v1/responses"))
         let body = Data("rate-limited".utf8)
-        let transport = makeURLSessionTransport { _ in
-            let response = try XCTUnwrap(HTTPURLResponse(
+        let (transport, cleanup) = makeURLSessionTransport { _ in
+            let response = try #require(HTTPURLResponse(
                 url: url,
                 statusCode: 429,
                 httpVersion: nil,
@@ -655,20 +695,22 @@ final class OpenAITests: XCTestCase {
             ))
             return (response, body)
         }
+        defer { cleanup() }
         let request = OpenAIHTTPRequest(method: "POST", url: url, headers: [:], body: nil)
 
         let response = try await transport.send(request)
 
-        XCTAssertEqual(response.statusCode, 429)
-        XCTAssertEqual(response.body, body)
-        XCTAssertEqual(response.requestID, "req_429")
+        #expect(response.statusCode == 429)
+        #expect(response.body == body)
+        #expect(response.requestID == "req_429")
     }
 
+    @Test
     func testURLSessionTransportCapturesResponseHeadersAndBody() async throws {
-        let url = try XCTUnwrap(URL(string: "https://example.test/v1/models"))
+        let url = try #require(URL(string: "https://example.test/v1/models"))
         let body = Data(#"{"ok":true}"#.utf8)
-        let transport = makeURLSessionTransport { _ in
-            let response = try XCTUnwrap(HTTPURLResponse(
+        let (transport, cleanup) = makeURLSessionTransport { _ in
+            let response = try #require(HTTPURLResponse(
                 url: url,
                 statusCode: 201,
                 httpVersion: nil,
@@ -676,65 +718,72 @@ final class OpenAITests: XCTestCase {
             ))
             return (response, body)
         }
+        defer { cleanup() }
         let request = OpenAIHTTPRequest(method: "GET", url: url, headers: [:], body: nil)
 
         let response = try await transport.send(request)
 
-        XCTAssertEqual(response.statusCode, 201)
-        XCTAssertEqual(response.headers["X-Request-ID"], "req_201")
-        XCTAssertEqual(response.headers["Retry-After"], "3")
-        XCTAssertEqual(response.body, body)
+        #expect(response.statusCode == 201)
+        #expect(response.headers["X-Request-ID"] == "req_201")
+        #expect(response.headers["Retry-After"] == "3")
+        #expect(response.body == body)
     }
 
+    @Test
     func testURLSessionTransportPropagatesURLSessionError() async throws {
-        let url = try XCTUnwrap(URL(string: "https://example.test/v1/models"))
-        let transport = makeURLSessionTransport { _ in
+        let url = try #require(URL(string: "https://example.test/v1/models"))
+        let (transport, cleanup) = makeURLSessionTransport { _ in
             throw URLError(.notConnectedToInternet)
         }
+        defer { cleanup() }
         let request = OpenAIHTTPRequest(method: "GET", url: url, headers: [:], body: nil)
 
         do {
             _ = try await transport.send(request)
-            XCTFail("Expected URLSession error")
+            Issue.record("Expected URLSession error")
         } catch let error as URLError {
-            XCTAssertEqual(error.code, .notConnectedToInternet)
+            #expect(error.code == .notConnectedToInternet)
         } catch {
-            XCTFail("Unexpected error: \(error)")
+            Issue.record("Unexpected error: \(error)")
         }
     }
 
+    @Test
     func testURLSessionTransportMapsNonHTTPResponseToInvalidResponse() async throws {
-        let url = try XCTUnwrap(URL(string: "https://example.test/v1/models"))
-        let transport = makeURLSessionTransport { _ in
+        let url = try #require(URL(string: "https://example.test/v1/models"))
+        let (transport, cleanup) = makeURLSessionTransport { _ in
             (URLResponse(url: url, mimeType: nil, expectedContentLength: 0, textEncodingName: nil), Data())
         }
+        defer { cleanup() }
         let request = OpenAIHTTPRequest(method: "GET", url: url, headers: [:], body: nil)
 
         do {
             _ = try await transport.send(request)
-            XCTFail("Expected invalid response")
+            Issue.record("Expected invalid response")
         } catch let error as OpenAITransportError {
-            XCTAssertEqual(error, .invalidResponse)
+            #expect(error == .invalidResponse)
         } catch {
-            XCTFail("Unexpected error: \(error)")
+            Issue.record("Unexpected error: \(error)")
         }
     }
 
+    @Test
     func testURLSessionTransportStreamThrowsStreamingUnsupportedWhenIterated() async throws {
-        let url = try XCTUnwrap(URL(string: "https://example.test/v1/responses"))
+        let url = try #require(URL(string: "https://example.test/v1/responses"))
         let transport = URLSessionOpenAITransport()
         let request = OpenAIHTTPRequest(method: "GET", url: url, headers: [:], body: nil)
 
         do {
             for try await _ in transport.stream(request) {}
-            XCTFail("Expected streaming unsupported")
+            Issue.record("Expected streaming unsupported")
         } catch let error as OpenAITransportError {
-            XCTAssertEqual(error, .streamingUnsupported)
+            #expect(error == .streamingUnsupported)
         } catch {
-            XCTFail("Unexpected error: \(error)")
+            Issue.record("Unexpected error: \(error)")
         }
     }
 
+    @Test
     func testStage6TypesAreSendable() {
         assertSendable(URLSessionOpenAITransport())
         assertSendable(OpenAITransportError.streamingUnsupported)
@@ -747,7 +796,7 @@ final class OpenAITests: XCTestCase {
     private func recordedRequest(baseURL: String, path: String) async throws -> OpenAIHTTPRequest {
         let response = OpenAIHTTPResponse(statusCode: 200, headers: [:], body: Data())
         let transport = RecordingTransport(response: response)
-        let url = try XCTUnwrap(URL(string: baseURL))
+        let url = try #require(URL(string: baseURL))
         let client = OpenAIClient(
             configuration: OpenAIConfiguration(apiKey: "key", baseURL: url),
             transport: transport
@@ -756,26 +805,24 @@ final class OpenAITests: XCTestCase {
         _ = try await client.send(method: "GET", path: path)
 
         let requests = await transport.recordedRequests()
-        return try XCTUnwrap(requests.first)
+        return try #require(requests.first)
     }
 
     private func makeURLSessionTransport(
         handler: @escaping TestURLProtocol.Handler
-    ) -> URLSessionOpenAITransport {
+    ) -> (URLSessionOpenAITransport, () -> Void) {
         let id = TestURLProtocol.register(handler)
-        addTeardownBlock {
-            TestURLProtocol.unregister(id)
-        }
 
         let configuration = URLSessionConfiguration.ephemeral
         configuration.protocolClasses = [TestURLProtocol.self]
         configuration.httpAdditionalHeaders = [TestURLProtocol.handlerKey: id]
         let session = URLSession(configuration: configuration)
-        addTeardownBlock {
+        let cleanup = {
+            TestURLProtocol.unregister(id)
             session.invalidateAndCancel()
         }
 
-        return URLSessionOpenAITransport(session: session)
+        return (URLSessionOpenAITransport(session: session), cleanup)
     }
 }
 
