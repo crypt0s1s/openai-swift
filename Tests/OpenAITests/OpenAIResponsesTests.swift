@@ -381,6 +381,93 @@ struct OpenAIResponsesTests {
     }
 
     @Test
+    func mcpToolEncodesMinimalFields() throws {
+        let object = try encodedJSONObject(OpenAIResponseTool.mcp(OpenAIResponseMCPTool(
+            serverLabel: "deepwiki",
+            requireApproval: nil
+        )))
+
+        #expect(object.keys.sorted() == ["server_label", "type"])
+        #expect(object["type"] as? String == "mcp")
+        #expect(object["server_label"] as? String == "deepwiki")
+    }
+
+    @Test
+    func mcpToolEncodesServerURLEndpoint() throws {
+        let object = try encodedJSONObject(OpenAIResponseTool.mcp(OpenAIResponseMCPTool(
+            serverLabel: "deepwiki",
+            endpoint: .serverURL("https://mcp.example.com")
+        )))
+
+        #expect(object["server_url"] as? String == "https://mcp.example.com")
+        #expect(object["connector_id"] == nil)
+    }
+
+    @Test
+    func mcpToolEncodesConnectorEndpoint() throws {
+        let object = try encodedJSONObject(OpenAIResponseTool.mcp(OpenAIResponseMCPTool(
+            serverLabel: "deepwiki",
+            endpoint: .connectorID("conn_123")
+        )))
+
+        #expect(object["connector_id"] as? String == "conn_123")
+        #expect(object["server_url"] == nil)
+    }
+
+    @Test
+    func mcpToolEncodesAuthorizationAndHeaders() throws {
+        let object = try encodedJSONObject(OpenAIResponseTool.mcp(OpenAIResponseMCPTool(
+            serverLabel: "deepwiki",
+            authorization: "Bearer token",
+            headers: ["X-Workspace": "openai-agents"]
+        )))
+
+        #expect(object["authorization"] as? String == "Bearer token")
+        #expect(object["headers"] as? [String: String] == ["X-Workspace": "openai-agents"])
+    }
+
+    @Test
+    func mcpToolEncodesAllowedTools() throws {
+        let object = try encodedJSONObject(OpenAIResponseTool.mcp(OpenAIResponseMCPTool(
+            serverLabel: "deepwiki",
+            allowedTools: .names(["search", "read"])
+        )))
+
+        let allowedTools = try #require(object["allowed_tools"] as? [String: Any])
+        #expect(allowedTools["tool_names"] as? [String] == ["search", "read"])
+    }
+
+    @Test(arguments: [
+        (OpenAIResponseMCPRequireApproval.never, "never"),
+        (OpenAIResponseMCPRequireApproval.always, "always"),
+    ])
+    func mcpToolEncodesScalarRequireApproval(
+        requireApproval: OpenAIResponseMCPRequireApproval,
+        expected: String
+    ) throws {
+        let object = try encodedJSONObject(OpenAIResponseTool.mcp(OpenAIResponseMCPTool(
+            serverLabel: "deepwiki",
+            requireApproval: requireApproval
+        )))
+
+        #expect(object["require_approval"] as? String == expected)
+    }
+
+    @Test
+    func mcpToolEncodesFilterRequireApproval() throws {
+        let object = try encodedJSONObject(OpenAIResponseTool.mcp(OpenAIResponseMCPTool(
+            serverLabel: "deepwiki",
+            requireApproval: .filter(always: ["write"], never: ["read"])
+        )))
+
+        let requireApproval = try #require(object["require_approval"] as? [String: Any])
+        let always = try #require(requireApproval["always"] as? [String: Any])
+        let never = try #require(requireApproval["never"] as? [String: Any])
+        #expect(always["tool_names"] as? [String] == ["write"])
+        #expect(never["tool_names"] as? [String] == ["read"])
+    }
+
+    @Test
     func fileSearchRankerEncodesSupportedConstants() throws {
         #expect(try encodedJSONObject(["ranker": OpenAIResponseFileSearchRanker.auto])["ranker"] as? String == "auto")
         #expect(
@@ -1374,6 +1461,31 @@ struct OpenAIResponsesTests {
         #expect(item.type == "image_generation_call")
         #expect(item.status == "completed")
         #expect(item.result == "base64-result")
+        #expect(item.output == nil)
+    }
+
+    @Test
+    func mcpCallOutputItemDecodesOutput() throws {
+        let response = try JSONDecoder().decode(OpenAIResponse.self, from: Data("""
+        {
+          "id": "resp_123",
+          "output": [
+            {
+              "id": "mcp_123",
+              "type": "mcp_call",
+              "status": "completed",
+              "output": "metadata"
+            }
+          ]
+        }
+        """.utf8))
+
+        let item = try #require(response.output?.first)
+        #expect(item.id == "mcp_123")
+        #expect(item.type == "mcp_call")
+        #expect(item.status == "completed")
+        #expect(item.output == "metadata")
+        #expect(item.result == nil)
     }
 
     @Test
@@ -1550,6 +1662,10 @@ struct OpenAIResponsesTests {
         assertSendable(OpenAIResponseTool.fileSearch(OpenAIResponseFileSearchTool(vectorStoreIDs: ["vs_123"])))
         assertSendable(OpenAIResponseTool.webSearch(OpenAIResponseWebSearchTool()))
         assertSendable(OpenAIResponseTool.codeInterpreter(OpenAIResponseCodeInterpreterTool()))
+        assertSendable(OpenAIResponseTool.mcp(OpenAIResponseMCPTool(serverLabel: "deepwiki")))
+        assertSendable(OpenAIResponseMCPToolEndpoint.connectorID("conn_123"))
+        assertSendable(OpenAIResponseMCPAllowedTools.names(["search"]))
+        assertSendable(OpenAIResponseMCPRequireApproval.filter(always: ["write"], never: ["read"]))
         assertSendable(OpenAIResponseFileSearchTool(
             vectorStoreIDs: ["vs_123"],
             filters: .comparison(OpenAIFileSearchComparisonFilter(type: .eq, key: "topic", value: .string("swift"))),

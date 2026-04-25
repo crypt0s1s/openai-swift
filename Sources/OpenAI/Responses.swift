@@ -850,6 +850,7 @@ public enum OpenAIResponseTool: Encodable, Sendable, Equatable {
     case webSearch(OpenAIResponseWebSearchTool)
     case codeInterpreter(OpenAIResponseCodeInterpreterTool)
     case imageGeneration(OpenAIResponseImageGenerationTool)
+    case mcp(OpenAIResponseMCPTool)
 
     public func encode(to encoder: any Encoder) throws {
         switch self {
@@ -862,6 +863,8 @@ public enum OpenAIResponseTool: Encodable, Sendable, Equatable {
         case let .codeInterpreter(tool):
             try tool.encode(to: encoder)
         case let .imageGeneration(tool):
+            try tool.encode(to: encoder)
+        case let .mcp(tool):
             try tool.encode(to: encoder)
         }
     }
@@ -900,6 +903,112 @@ public struct OpenAIResponseFunctionTool: Encodable, Sendable, Equatable {
         try container.encodeIfPresent(description, forKey: .description)
         try container.encode(parameters, forKey: .parameters)
         try container.encodeIfPresent(strict, forKey: .strict)
+    }
+}
+
+public enum OpenAIResponseMCPToolEndpoint: Sendable, Equatable {
+    case serverURL(String)
+    case connectorID(String)
+}
+
+public struct OpenAIResponseMCPTool: Encodable, Sendable, Equatable {
+    public let serverLabel: String
+    public let endpoint: OpenAIResponseMCPToolEndpoint?
+    public let authorization: String?
+    public let headers: [String: String]?
+    public let allowedTools: OpenAIResponseMCPAllowedTools?
+    public let requireApproval: OpenAIResponseMCPRequireApproval?
+    public let serverDescription: String?
+
+    public init(
+        serverLabel: String,
+        endpoint: OpenAIResponseMCPToolEndpoint? = nil,
+        authorization: String? = nil,
+        headers: [String: String]? = nil,
+        allowedTools: OpenAIResponseMCPAllowedTools? = nil,
+        requireApproval: OpenAIResponseMCPRequireApproval? = .never,
+        serverDescription: String? = nil
+    ) {
+        self.serverLabel = serverLabel
+        self.endpoint = endpoint
+        self.authorization = authorization
+        self.headers = headers
+        self.allowedTools = allowedTools
+        self.requireApproval = requireApproval
+        self.serverDescription = serverDescription
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case type
+        case serverLabel = "server_label"
+        case serverURL = "server_url"
+        case connectorID = "connector_id"
+        case authorization
+        case headers
+        case allowedTools = "allowed_tools"
+        case requireApproval = "require_approval"
+        case serverDescription = "server_description"
+    }
+
+    public func encode(to encoder: any Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode("mcp", forKey: .type)
+        try container.encode(serverLabel, forKey: .serverLabel)
+        switch endpoint {
+        case nil:
+            break
+        case let .serverURL(url):
+            try container.encode(url, forKey: .serverURL)
+        case let .connectorID(id):
+            try container.encode(id, forKey: .connectorID)
+        }
+        try container.encodeIfPresent(authorization, forKey: .authorization)
+        try container.encodeIfPresent(headers, forKey: .headers)
+        try container.encodeIfPresent(allowedTools, forKey: .allowedTools)
+        try container.encodeIfPresent(requireApproval, forKey: .requireApproval)
+        try container.encodeIfPresent(serverDescription, forKey: .serverDescription)
+    }
+}
+
+public enum OpenAIResponseMCPAllowedTools: Encodable, Sendable, Equatable {
+    case names([String])
+
+    private enum CodingKeys: String, CodingKey {
+        case toolNames = "tool_names"
+    }
+
+    public func encode(to encoder: any Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        switch self {
+        case let .names(names):
+            try container.encode(names, forKey: .toolNames)
+        }
+    }
+}
+
+public enum OpenAIResponseMCPRequireApproval: Encodable, Sendable, Equatable {
+    case never
+    case always
+    case filter(always: [String] = [], never: [String] = [])
+
+    private enum CodingKeys: String, CodingKey {
+        case always
+        case never
+    }
+
+    public func encode(to encoder: any Encoder) throws {
+        switch self {
+        case .never:
+            var container = encoder.singleValueContainer()
+            try container.encode("never")
+        case .always:
+            var container = encoder.singleValueContainer()
+            try container.encode("always")
+        case let .filter(always, never):
+            var container = encoder.container(keyedBy: CodingKeys.self)
+            try container.encode(OpenAIResponseMCPAllowedTools.names(always), forKey: .always)
+            try container.encode(OpenAIResponseMCPAllowedTools.names(never), forKey: .never)
+        }
     }
 }
 
@@ -1476,6 +1585,7 @@ public struct OpenAIResponseOutputItem: Decodable, Sendable, Equatable {
     public let queries: [String]?
     public let results: [OpenAIResponseFileSearchResult]?
     public let result: String?
+    public let output: String?
 
     private enum CodingKeys: String, CodingKey {
         case id
@@ -1491,6 +1601,7 @@ public struct OpenAIResponseOutputItem: Decodable, Sendable, Equatable {
         case queries
         case results
         case result
+        case output
     }
 }
 
