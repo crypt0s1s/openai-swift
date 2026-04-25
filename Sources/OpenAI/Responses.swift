@@ -364,6 +364,7 @@ public struct OpenAIResponseCreateRequest: Encodable, Sendable, Equatable {
     public let model: String
     public let input: OpenAIResponseInput
     public let instructions: String?
+    public let prompt: OpenAIResponsePrompt?
     public let previousResponseID: String?
     public let conversation: String?
     public let tools: [OpenAIResponseTool]
@@ -381,6 +382,7 @@ public struct OpenAIResponseCreateRequest: Encodable, Sendable, Equatable {
         model: String,
         input: OpenAIResponseInput,
         instructions: String? = nil,
+        prompt: OpenAIResponsePrompt? = nil,
         previousResponseID: String? = nil,
         conversation: String? = nil,
         tools: [OpenAIResponseTool] = [],
@@ -397,6 +399,7 @@ public struct OpenAIResponseCreateRequest: Encodable, Sendable, Equatable {
         self.model = model
         self.input = input
         self.instructions = instructions
+        self.prompt = prompt
         self.previousResponseID = previousResponseID
         self.conversation = conversation
         self.tools = tools
@@ -415,6 +418,7 @@ public struct OpenAIResponseCreateRequest: Encodable, Sendable, Equatable {
         model: String,
         input: String,
         instructions: String? = nil,
+        prompt: OpenAIResponsePrompt? = nil,
         previousResponseID: String? = nil,
         conversation: String? = nil,
         tools: [OpenAIResponseTool] = [],
@@ -432,6 +436,7 @@ public struct OpenAIResponseCreateRequest: Encodable, Sendable, Equatable {
             model: model,
             input: .text(input),
             instructions: instructions,
+            prompt: prompt,
             previousResponseID: previousResponseID,
             conversation: conversation,
             tools: tools,
@@ -451,6 +456,7 @@ public struct OpenAIResponseCreateRequest: Encodable, Sendable, Equatable {
         model: String,
         input: [OpenAIResponseInputMessage],
         instructions: String? = nil,
+        prompt: OpenAIResponsePrompt? = nil,
         previousResponseID: String? = nil,
         conversation: String? = nil,
         tools: [OpenAIResponseTool] = [],
@@ -468,6 +474,7 @@ public struct OpenAIResponseCreateRequest: Encodable, Sendable, Equatable {
             model: model,
             input: .messages(input),
             instructions: instructions,
+            prompt: prompt,
             previousResponseID: previousResponseID,
             conversation: conversation,
             tools: tools,
@@ -492,6 +499,7 @@ public struct OpenAIResponseCreateRequest: Encodable, Sendable, Equatable {
         try container.encode(model, forKey: .model)
         try container.encode(input, forKey: .input)
         try container.encodeIfPresent(instructions, forKey: .instructions)
+        try container.encodeIfPresent(prompt, forKey: .prompt)
         try container.encodeIfPresent(previousResponseID, forKey: .previousResponseID)
         try container.encodeIfPresent(conversation, forKey: .conversation)
         if !tools.isEmpty {
@@ -514,6 +522,7 @@ public struct OpenAIResponseCreateRequest: Encodable, Sendable, Equatable {
         case model
         case input
         case instructions
+        case prompt
         case previousResponseID = "previous_response_id"
         case conversation
         case tools
@@ -527,6 +536,37 @@ public struct OpenAIResponseCreateRequest: Encodable, Sendable, Equatable {
         case topP = "top_p"
         case store
         case stream
+    }
+}
+
+public struct OpenAIResponsePrompt: Encodable, Sendable, Equatable {
+    public let id: String
+    public let version: String?
+    public let variables: [String: String]
+
+    public init(
+        id: String,
+        version: String? = nil,
+        variables: [String: String] = [:]
+    ) {
+        self.id = id
+        self.version = version
+        self.variables = variables
+    }
+
+    public func encode(to encoder: any Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(id, forKey: .id)
+        try container.encodeIfPresent(version, forKey: .version)
+        if !variables.isEmpty {
+            try container.encode(variables, forKey: .variables)
+        }
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case id
+        case version
+        case variables
     }
 }
 

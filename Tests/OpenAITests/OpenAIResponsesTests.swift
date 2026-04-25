@@ -84,6 +84,30 @@ struct OpenAIResponsesTests {
         let body = try #require(request.body)
         let object = try JSONSerialization.jsonObject(with: body) as? [String: Any]
         #expect(object?["stream"] == nil)
+        #expect(object?["prompt"] == nil)
+    }
+
+    @Test
+    func responsesCreateEncodesPrompt() async throws {
+        let transport = FakeOpenAITransport()
+        transport.enqueueResponse(successResponse())
+        let client = OpenAIClient(apiKey: "key", transport: transport)
+
+        _ = try await client.responses.create(OpenAIResponseCreateRequest(
+            model: "gpt-4.1-mini",
+            input: "Hello",
+            prompt: OpenAIResponsePrompt(
+                id: "pmpt_123",
+                version: "1",
+                variables: ["city": "Sydney"]
+            )
+        ))
+
+        let object = try requestObject(from: transport)
+        let prompt = try #require(object["prompt"] as? [String: Any])
+        #expect(prompt["id"] as? String == "pmpt_123")
+        #expect(prompt["version"] as? String == "1")
+        #expect(prompt["variables"] as? [String: String] == ["city": "Sydney"])
     }
 
     @Test
