@@ -273,12 +273,236 @@ struct OpenAIChatCompletionsTests {
     }
 
     @Test
+    func chatCompletionsGetSendsGETPathAndDecodesCompletion() async throws {
+        let transport = FakeOpenAITransport()
+        transport.enqueueResponse(chatCompletionResponse())
+        let client = OpenAIClient(apiKey: "key", transport: transport)
+
+        let completion = try await client.chatCompletions.get("chatcmpl_123")
+
+        #expect(completion.id == "chatcmpl_123")
+        let request = try #require(transport.requests.first)
+        #expect(request.method == "GET")
+        #expect(request.url.absoluteString == "https://api.openai.com/v1/chat/completions/chatcmpl_123")
+        #expect(request.body == nil)
+    }
+
+    @Test
+    func chatCompletionsGetPathEncodesComplexCompletionIDAsOneSegment() async throws {
+        let transport = FakeOpenAITransport()
+        transport.enqueueResponse(chatCompletionResponse())
+        let client = OpenAIClient(apiKey: "key", transport: transport)
+
+        _ = try await client.chatCompletions.get("chatcmpl/a?b#c%d")
+
+        let request = try #require(transport.requests.first)
+        #expect(request.url.absoluteString == "https://api.openai.com/v1/chat/completions/chatcmpl%2Fa%3Fb%23c%25d")
+    }
+
+    @Test
+    func chatCompletionsRejectEmptyCompletionIDBeforeSending() async throws {
+        let transport = FakeOpenAITransport()
+        let client = OpenAIClient(apiKey: "key", transport: transport)
+
+        await expectMissingCompletionID {
+            _ = try await client.chatCompletions.get("")
+        }
+        await expectMissingCompletionID {
+            _ = try await client.chatCompletions.update("", .init(metadata: ["env": "test"]))
+        }
+        await expectMissingCompletionID {
+            _ = try await client.chatCompletions.delete("")
+        }
+        await expectMissingCompletionID {
+            _ = try await client.chatCompletions.messages.list("")
+        }
+
+        #expect(transport.requests.isEmpty)
+    }
+
+    @Test
+    func chatCompletionsUpdateSendsPOSTPathAndMetadataBody() async throws {
+        let transport = FakeOpenAITransport()
+        transport.enqueueResponse(chatCompletionResponse())
+        let client = OpenAIClient(apiKey: "key", transport: transport)
+
+        _ = try await client.chatCompletions.update("chatcmpl_123", .init(metadata: ["env": "test", "team": "agents"]))
+
+        let request = try #require(transport.requests.first)
+        #expect(request.method == "POST")
+        #expect(request.url.absoluteString == "https://api.openai.com/v1/chat/completions/chatcmpl_123")
+        let body = try requestBodyObject(from: transport)
+        #expect(body["metadata"] as? [String: String] == ["env": "test", "team": "agents"])
+    }
+
+    @Test
+    func chatCompletionsListDefaultSendsGETWithoutQueryOrBody() async throws {
+        let transport = FakeOpenAITransport()
+        transport.enqueueResponse(chatCompletionListResponse())
+        let client = OpenAIClient(apiKey: "key", transport: transport)
+
+        _ = try await client.chatCompletions.list()
+
+        let request = try #require(transport.requests.first)
+        #expect(request.method == "GET")
+        #expect(request.url.absoluteString == "https://api.openai.com/v1/chat/completions")
+        #expect(request.body == nil)
+    }
+
+    @Test
+    func chatCompletionsListEncodesQueryWithDeterministicMetadataOrdering() async throws {
+        let transport = FakeOpenAITransport()
+        transport.enqueueResponse(chatCompletionListResponse())
+        let client = OpenAIClient(apiKey: "key", transport: transport)
+
+        _ = try await client.chatCompletions.list(.init(
+            after: "chatcmpl_before",
+            limit: 20,
+            model: "gpt-4o-mini",
+            metadata: ["zeta": "last", "alpha": "first"],
+            order: .desc
+        ))
+
+        let request = try #require(transport.requests.first)
+        #expect(request.method == "GET")
+        #expect(request.url.absoluteString == "https://api.openai.com/v1/chat/completions?after=chatcmpl_before&limit=20&model=gpt-4o-mini&metadata%5Balpha%5D=first&metadata%5Bzeta%5D=last&order=desc")
+        #expect(request.body == nil)
+    }
+
+    @Test
+    func chatCompletionsDeleteSendsDELETEPathAndDecodesDeletedObject() async throws {
+        let transport = FakeOpenAITransport()
+        transport.enqueueResponse(chatCompletionDeletedResponse())
+        let client = OpenAIClient(apiKey: "key", transport: transport)
+
+        let deleted = try await client.chatCompletions.delete("chatcmpl_123")
+
+        #expect(deleted == OpenAIChatCompletionDeleted(id: "chatcmpl_123", deleted: true, object: "chat.completion.deleted"))
+        let request = try #require(transport.requests.first)
+        #expect(request.method == "DELETE")
+        #expect(request.url.absoluteString == "https://api.openai.com/v1/chat/completions/chatcmpl_123")
+        #expect(request.body == nil)
+    }
+
+    @Test
+    func chatCompletionMessagesListSendsGETMessagesPathAndQuery() async throws {
+        let transport = FakeOpenAITransport()
+        transport.enqueueResponse(chatCompletionMessageListResponse())
+        let client = OpenAIClient(apiKey: "key", transport: transport)
+
+        _ = try await client.chatCompletions.messages.list(
+            "chatcmpl/a?b#c%d",
+            query: .init(after: "msg_001", limit: 10, order: .asc)
+        )
+
+        let request = try #require(transport.requests.first)
+        #expect(request.method == "GET")
+        #expect(request.url.absoluteString == "https://api.openai.com/v1/chat/completions/chatcmpl%2Fa%3Fb%23c%25d/messages?after=msg_001&limit=10&order=asc")
+        #expect(request.body == nil)
+    }
+
+    @Test
+    func chatCompletionListDecodesCursorShape() throws {
+        let list = try JSONDecoder().decode(OpenAIChatCompletionList.self, from: chatCompletionListResponse().body)
+
+        #expect(list.object == "list")
+        #expect(list.data.map(\.id) == ["chatcmpl_123"])
+        #expect(list.firstID == "chatcmpl_123")
+        #expect(list.lastID == "chatcmpl_123")
+        #expect(list.hasMore == false)
+    }
+
+    @Test
+    func chatCompletionListsDecodeWhenObjectIsAbsent() throws {
+        let completionList = try JSONDecoder().decode(
+            OpenAIChatCompletionList.self,
+            from: chatCompletionListResponseWithoutObject().body
+        )
+        let messageList = try JSONDecoder().decode(
+            OpenAIChatCompletionMessageList.self,
+            from: chatCompletionMessageListResponseWithoutObject().body
+        )
+
+        #expect(completionList.object == nil)
+        #expect(completionList.hasMore == nil)
+        #expect(completionList.data.map(\.id) == ["chatcmpl_123"])
+        #expect(messageList.object == nil)
+        #expect(messageList.hasMore == nil)
+        #expect(messageList.data.map(\.id) == ["msg_001"])
+    }
+
+    @Test
+    func chatCompletionDeletedDecodesDeletedObject() throws {
+        let deleted = try JSONDecoder().decode(OpenAIChatCompletionDeleted.self, from: chatCompletionDeletedResponse().body)
+
+        #expect(deleted.id == "chatcmpl_123")
+        #expect(deleted.deleted == true)
+        #expect(deleted.object == "chat.completion.deleted")
+    }
+
+    @Test
+    func chatCompletionMessageListDecodesStoredMessagesAndContentParts() throws {
+        let list = try JSONDecoder().decode(OpenAIChatCompletionMessageList.self, from: chatCompletionMessageListResponse().body)
+
+        #expect(list.object == "list")
+        #expect(list.firstID == "msg_001")
+        #expect(list.lastID == "msg_002")
+        #expect(list.hasMore == true)
+        #expect(list.data.count == 2)
+        #expect(list.data[0].id == "msg_001")
+        #expect(list.data[0].role == .user)
+        #expect(list.data[0].content == "Look at this")
+        #expect(list.data[0].name == "tester")
+        #expect(list.data[0].toolCallID == nil)
+        #expect(list.data[0].refusal == nil)
+        #expect(list.data[0].contentParts?[0].type == "text")
+        #expect(list.data[0].contentParts?[0].text == "Look at this")
+        #expect(list.data[0].contentParts?[1].type == "image_url")
+        #expect(list.data[0].contentParts?[1].imageURL?.url == "https://example.com/image.png")
+        #expect(list.data[0].contentParts?[1].imageURL?.detail == "high")
+        #expect(list.data[1].role == .tool)
+        #expect(list.data[1].content == "Tool result")
+        #expect(list.data[1].toolCallID == "call_123")
+        #expect(list.data[1].contentParts == nil)
+    }
+
+    @Test
     func chatCompletionTypesAreSendable() {
         assertSendable(OpenAIChatCompletionCreateRequest(model: .gpt4oMini, messages: [.user("Hello")]))
+        assertSendable(OpenAIChatCompletionUpdateRequest(metadata: ["env": "test"]))
+        assertSendable(OpenAIChatCompletionListRequest(
+            after: "chatcmpl_123",
+            limit: 10,
+            model: "gpt-4o-mini",
+            metadata: ["env": "test"],
+            order: .desc
+        ))
+        assertSendable(OpenAIChatCompletionMessageListRequest(after: "msg_123", limit: 10, order: .asc))
+        assertSendable(OpenAIChatCompletionListOrder.asc)
+        assertSendable(OpenAIChatCompletionMessageListOrder.desc)
+        assertSendable(OpenAIChatCompletionError.missingCompletionID)
         assertSendable(OpenAIChatCompletionModel.gpt41Mini)
         assertSendable(OpenAIChatCompletionMessage.user("Hello"))
         assertSendable(OpenAIChatCompletionMessageRole.assistant)
         assertSendable(try! JSONDecoder().decode(OpenAIChatCompletion.self, from: chatCompletionResponse().body))
+        assertSendable(try! JSONDecoder().decode(OpenAIChatCompletionList.self, from: chatCompletionListResponse().body))
+        assertSendable(try! JSONDecoder().decode(OpenAIChatCompletionDeleted.self, from: chatCompletionDeletedResponse().body))
+        assertSendable(try! JSONDecoder().decode(
+            OpenAIChatCompletionMessageList.self,
+            from: chatCompletionMessageListResponse().body
+        ))
+        assertSendable(try! JSONDecoder().decode(
+            OpenAIChatCompletionStoredMessage.self,
+            from: Data(#"{"id":"msg_123","role":"assistant","content":"Hi","content_parts":null}"#.utf8)
+        ))
+        assertSendable(try! JSONDecoder().decode(
+            OpenAIChatCompletionStoredMessageContentPart.self,
+            from: Data(#"{"type":"text","text":"Hi"}"#.utf8)
+        ))
+        assertSendable(try! JSONDecoder().decode(
+            OpenAIChatCompletionStoredMessageContentPartImageURL.self,
+            from: Data(#"{"url":"https://example.com/image.png","detail":"low"}"#.utf8)
+        ))
         assertSendable(try! JSONDecoder().decode(OpenAIChatCompletionUsage.self, from: Data(#"{}"#.utf8)))
         assertSendable(try! JSONDecoder().decode(OpenAIChatCompletionChunk.self, from: Data(streamChunk(content: "Hi").utf8)))
         assertSendable(try! JSONDecoder().decode(
@@ -312,6 +536,17 @@ struct OpenAIChatCompletionsTests {
         return try #require(JSONSerialization.jsonObject(with: body) as? [String: Any])
     }
 
+    private func expectMissingCompletionID(_ operation: () async throws -> Void) async {
+        do {
+            try await operation()
+            Issue.record("Expected missing completion ID error")
+        } catch let error as OpenAIChatCompletionError {
+            #expect(error == .missingCompletionID)
+        } catch {
+            Issue.record("Unexpected error: \(error)")
+        }
+    }
+
     private func chatCompletionResponse() -> OpenAIHTTPResponse {
         OpenAIHTTPResponse(
             statusCode: 200,
@@ -337,6 +572,142 @@ struct OpenAIChatCompletionsTests {
               "usage": { "prompt_tokens": 3, "completion_tokens": 4, "total_tokens": 7 },
               "system_fingerprint": "fp_123",
               "service_tier": "default"
+            }
+            """.utf8)
+        )
+    }
+
+    private func chatCompletionListResponse() -> OpenAIHTTPResponse {
+        OpenAIHTTPResponse(
+            statusCode: 200,
+            headers: [:],
+            body: Data("""
+            {
+              "object": "list",
+              "data": [
+                {
+                  "id": "chatcmpl_123",
+                  "object": "chat.completion",
+                  "created": 1713837200,
+                  "model": "gpt-4o-mini",
+                  "choices": [
+                    {
+                      "index": 0,
+                      "message": { "role": "assistant", "content": "Hello there.", "refusal": null },
+                      "finish_reason": "stop"
+                    }
+                  ],
+                  "usage": { "prompt_tokens": 3, "completion_tokens": 4, "total_tokens": 7 }
+                }
+              ],
+              "first_id": "chatcmpl_123",
+              "last_id": "chatcmpl_123",
+              "has_more": false
+            }
+            """.utf8)
+        )
+    }
+
+    private func chatCompletionListResponseWithoutObject() -> OpenAIHTTPResponse {
+        OpenAIHTTPResponse(
+            statusCode: 200,
+            headers: [:],
+            body: Data("""
+            {
+              "data": [
+                {
+                  "id": "chatcmpl_123",
+                  "created": 1713837200,
+                  "model": "gpt-4o-mini",
+                  "choices": [
+                    {
+                      "index": 0,
+                      "message": { "role": "assistant", "content": "Hello there.", "refusal": null },
+                      "finish_reason": "stop"
+                    }
+                  ],
+                  "usage": { "prompt_tokens": 3, "completion_tokens": 4, "total_tokens": 7 }
+                }
+              ],
+              "first_id": "chatcmpl_123",
+              "last_id": "chatcmpl_123"
+            }
+            """.utf8)
+        )
+    }
+
+    private func chatCompletionDeletedResponse() -> OpenAIHTTPResponse {
+        OpenAIHTTPResponse(
+            statusCode: 200,
+            headers: [:],
+            body: Data("""
+            {
+              "id": "chatcmpl_123",
+              "object": "chat.completion.deleted",
+              "deleted": true
+            }
+            """.utf8)
+        )
+    }
+
+    private func chatCompletionMessageListResponse() -> OpenAIHTTPResponse {
+        OpenAIHTTPResponse(
+            statusCode: 200,
+            headers: [:],
+            body: Data("""
+            {
+              "object": "list",
+              "data": [
+                {
+                  "id": "msg_001",
+                  "role": "user",
+                  "content": "Look at this",
+                  "name": "tester",
+                  "tool_call_id": null,
+                  "refusal": null,
+                  "content_parts": [
+                    { "type": "text", "text": "Look at this" },
+                    {
+                      "type": "image_url",
+                      "image_url": {
+                        "url": "https://example.com/image.png",
+                        "detail": "high"
+                      }
+                    }
+                  ]
+                },
+                {
+                  "id": "msg_002",
+                  "role": "tool",
+                  "content": "Tool result",
+                  "tool_call_id": "call_123",
+                  "content_parts": null
+                }
+              ],
+              "first_id": "msg_001",
+              "last_id": "msg_002",
+              "has_more": true
+            }
+            """.utf8)
+        )
+    }
+
+    private func chatCompletionMessageListResponseWithoutObject() -> OpenAIHTTPResponse {
+        OpenAIHTTPResponse(
+            statusCode: 200,
+            headers: [:],
+            body: Data("""
+            {
+              "data": [
+                {
+                  "id": "msg_001",
+                  "role": "user",
+                  "content": "Look at this",
+                  "content_parts": null
+                }
+              ],
+              "first_id": "msg_001",
+              "last_id": "msg_001"
             }
             """.utf8)
         )

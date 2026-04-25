@@ -13,6 +13,10 @@ public struct OpenAIChatCompletionsEndpoint: Sendable {
         self.client = client
     }
 
+    public var messages: OpenAIChatCompletionMessagesEndpoint {
+        OpenAIChatCompletionMessagesEndpoint(client: client)
+    }
+
     public func create(_ request: OpenAIChatCompletionCreateRequest) async throws -> OpenAIChatCompletion {
         let body = try JSONEncoder().encode(request)
         let response = try await client.send(method: "POST", path: "chat/completions", body: body)
@@ -52,6 +56,114 @@ public struct OpenAIChatCompletionsEndpoint: Sendable {
             }
         }
     }
+
+    public func get(_ completionID: String) async throws -> OpenAIChatCompletion {
+        guard !completionID.isEmpty else {
+            throw OpenAIChatCompletionError.missingCompletionID
+        }
+
+        let response = try await client.send(
+            method: "GET",
+            path: chatCompletionBasePath(completionID)
+        )
+        return try JSONDecoder().decode(OpenAIChatCompletion.self, from: response.body)
+    }
+
+    public func update(
+        _ completionID: String,
+        _ request: OpenAIChatCompletionUpdateRequest
+    ) async throws -> OpenAIChatCompletion {
+        guard !completionID.isEmpty else {
+            throw OpenAIChatCompletionError.missingCompletionID
+        }
+
+        let body = try JSONEncoder().encode(request)
+        let response = try await client.send(
+            method: "POST",
+            path: chatCompletionBasePath(completionID),
+            body: body
+        )
+        return try JSONDecoder().decode(OpenAIChatCompletion.self, from: response.body)
+    }
+
+    public func list(
+        _ query: OpenAIChatCompletionListRequest = OpenAIChatCompletionListRequest()
+    ) async throws -> OpenAIChatCompletionList {
+        let response = try await client.send(
+            method: "GET",
+            path: chatCompletionListPath(query)
+        )
+        return try JSONDecoder().decode(OpenAIChatCompletionList.self, from: response.body)
+    }
+
+    public func delete(_ completionID: String) async throws -> OpenAIChatCompletionDeleted {
+        guard !completionID.isEmpty else {
+            throw OpenAIChatCompletionError.missingCompletionID
+        }
+
+        let response = try await client.send(
+            method: "DELETE",
+            path: chatCompletionBasePath(completionID)
+        )
+        return try JSONDecoder().decode(OpenAIChatCompletionDeleted.self, from: response.body)
+    }
+
+    private func chatCompletionListPath(_ query: OpenAIChatCompletionListRequest) -> String {
+        guard !query.queryItems.isEmpty else {
+            return "chat/completions"
+        }
+
+        var components = URLComponents()
+        components.queryItems = query.queryItems
+        let query = components.percentEncodedQuery ?? ""
+        return "chat/completions?\(query)"
+    }
+
+    private func chatCompletionBasePath(_ completionID: String) -> String {
+        "chat/completions/\(percentEncodedOpenAIPathSegment(completionID))"
+    }
+}
+
+public struct OpenAIChatCompletionMessagesEndpoint: Sendable {
+    private let client: OpenAIClient
+
+    internal init(client: OpenAIClient) {
+        self.client = client
+    }
+
+    public func list(
+        _ completionID: String,
+        query: OpenAIChatCompletionMessageListRequest = OpenAIChatCompletionMessageListRequest()
+    ) async throws -> OpenAIChatCompletionMessageList {
+        guard !completionID.isEmpty else {
+            throw OpenAIChatCompletionError.missingCompletionID
+        }
+
+        let response = try await client.send(
+            method: "GET",
+            path: chatCompletionMessagesPath(completionID, query: query)
+        )
+        return try JSONDecoder().decode(OpenAIChatCompletionMessageList.self, from: response.body)
+    }
+
+    private func chatCompletionMessagesPath(
+        _ completionID: String,
+        query: OpenAIChatCompletionMessageListRequest
+    ) -> String {
+        let basePath = "chat/completions/\(percentEncodedOpenAIPathSegment(completionID))/messages"
+        guard !query.queryItems.isEmpty else {
+            return basePath
+        }
+
+        var components = URLComponents()
+        components.queryItems = query.queryItems
+        let query = components.percentEncodedQuery ?? ""
+        return "\(basePath)?\(query)"
+    }
+}
+
+public enum OpenAIChatCompletionError: Error, Sendable, Equatable {
+    case missingCompletionID
 }
 
 private struct OpenAIChatCompletionCreateStreamingRequest: Encodable {
@@ -108,6 +220,130 @@ public struct OpenAIChatCompletionCreateRequest: Encodable, Sendable, Equatable 
         case maxCompletionTokens = "max_completion_tokens"
         case temperature
     }
+}
+
+public struct OpenAIChatCompletionUpdateRequest: Encodable, Sendable, Equatable {
+    public let metadata: [String: String]
+
+    public init(metadata: [String: String]) {
+        self.metadata = metadata
+    }
+}
+
+public struct OpenAIChatCompletionListRequest: Sendable, Equatable {
+    public let after: String?
+    public let limit: Int64?
+    public let model: String?
+    public let metadata: [String: String]
+    public let order: OpenAIChatCompletionListOrder?
+
+    public init(
+        after: String? = nil,
+        limit: Int64? = nil,
+        model: String? = nil,
+        metadata: [String: String] = [:],
+        order: OpenAIChatCompletionListOrder? = nil
+    ) {
+        self.after = after
+        self.limit = limit
+        self.model = model
+        self.metadata = metadata
+        self.order = order
+    }
+
+    internal var queryItems: [URLQueryItem] {
+        var items: [URLQueryItem] = []
+
+        if let after {
+            items.append(URLQueryItem(name: "after", value: after))
+        }
+
+        if let limit {
+            items.append(URLQueryItem(name: "limit", value: String(limit)))
+        }
+
+        if let model {
+            items.append(URLQueryItem(name: "model", value: model))
+        }
+
+        for key in metadata.keys.sorted() {
+            items.append(URLQueryItem(name: "metadata[\(key)]", value: metadata[key]))
+        }
+
+        if let order {
+            items.append(URLQueryItem(name: "order", value: order.rawValue))
+        }
+
+        return items
+    }
+}
+
+public struct OpenAIChatCompletionMessageListRequest: Sendable, Equatable {
+    public let after: String?
+    public let limit: Int64?
+    public let order: OpenAIChatCompletionMessageListOrder?
+
+    public init(
+        after: String? = nil,
+        limit: Int64? = nil,
+        order: OpenAIChatCompletionMessageListOrder? = nil
+    ) {
+        self.after = after
+        self.limit = limit
+        self.order = order
+    }
+
+    internal var queryItems: [URLQueryItem] {
+        var items: [URLQueryItem] = []
+
+        if let after {
+            items.append(URLQueryItem(name: "after", value: after))
+        }
+
+        if let limit {
+            items.append(URLQueryItem(name: "limit", value: String(limit)))
+        }
+
+        if let order {
+            items.append(URLQueryItem(name: "order", value: order.rawValue))
+        }
+
+        return items
+    }
+}
+
+public struct OpenAIChatCompletionListOrder: RawRepresentable, Sendable, Equatable, Hashable,
+    ExpressibleByStringLiteral
+{
+    public let rawValue: String
+
+    public init(rawValue: String) {
+        self.rawValue = rawValue
+    }
+
+    public init(stringLiteral value: String) {
+        rawValue = value
+    }
+
+    public static let asc = Self(rawValue: "asc")
+    public static let desc = Self(rawValue: "desc")
+}
+
+public struct OpenAIChatCompletionMessageListOrder: RawRepresentable, Sendable, Equatable, Hashable,
+    ExpressibleByStringLiteral
+{
+    public let rawValue: String
+
+    public init(rawValue: String) {
+        self.rawValue = rawValue
+    }
+
+    public init(stringLiteral value: String) {
+        rawValue = value
+    }
+
+    public static let asc = Self(rawValue: "asc")
+    public static let desc = Self(rawValue: "desc")
 }
 
 public struct OpenAIChatCompletionModel: RawRepresentable, Sendable, Equatable, Hashable,
@@ -238,6 +474,81 @@ public struct OpenAIChatCompletion: Decodable, Sendable, Equatable {
         case systemFingerprint = "system_fingerprint"
         case serviceTier = "service_tier"
     }
+}
+
+public struct OpenAIChatCompletionList: Decodable, Sendable, Equatable {
+    public let object: String?
+    public let data: [OpenAIChatCompletion]
+    public let firstID: String?
+    public let lastID: String?
+    public let hasMore: Bool?
+
+    enum CodingKeys: String, CodingKey {
+        case object
+        case data
+        case firstID = "first_id"
+        case lastID = "last_id"
+        case hasMore = "has_more"
+    }
+}
+
+public struct OpenAIChatCompletionDeleted: Decodable, Sendable, Equatable {
+    public let id: String
+    public let deleted: Bool
+    public let object: String?
+}
+
+public struct OpenAIChatCompletionMessageList: Decodable, Sendable, Equatable {
+    public let object: String?
+    public let data: [OpenAIChatCompletionStoredMessage]
+    public let firstID: String?
+    public let lastID: String?
+    public let hasMore: Bool?
+
+    enum CodingKeys: String, CodingKey {
+        case object
+        case data
+        case firstID = "first_id"
+        case lastID = "last_id"
+        case hasMore = "has_more"
+    }
+}
+
+public struct OpenAIChatCompletionStoredMessage: Decodable, Sendable, Equatable {
+    public let id: String
+    public let role: OpenAIChatCompletionMessageRole
+    public let content: String?
+    public let name: String?
+    public let toolCallID: String?
+    public let refusal: String?
+    public let contentParts: [OpenAIChatCompletionStoredMessageContentPart]?
+
+    enum CodingKeys: String, CodingKey {
+        case id
+        case role
+        case content
+        case name
+        case toolCallID = "tool_call_id"
+        case refusal
+        case contentParts = "content_parts"
+    }
+}
+
+public struct OpenAIChatCompletionStoredMessageContentPart: Decodable, Sendable, Equatable {
+    public let type: String
+    public let text: String?
+    public let imageURL: OpenAIChatCompletionStoredMessageContentPartImageURL?
+
+    enum CodingKeys: String, CodingKey {
+        case type
+        case text
+        case imageURL = "image_url"
+    }
+}
+
+public struct OpenAIChatCompletionStoredMessageContentPartImageURL: Decodable, Sendable, Equatable {
+    public let url: String
+    public let detail: String?
 }
 
 public struct OpenAIChatCompletionChoice: Decodable, Sendable, Equatable {
