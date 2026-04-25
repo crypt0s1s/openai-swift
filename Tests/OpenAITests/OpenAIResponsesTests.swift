@@ -294,6 +294,39 @@ struct OpenAIResponsesTests {
     }
 
     @Test
+    func codeInterpreterToolEncodesDefaultAutoContainer() throws {
+        let object = try encodedJSONObject(OpenAIResponseTool.codeInterpreter(OpenAIResponseCodeInterpreterTool()))
+
+        #expect(object["type"] as? String == "code_interpreter")
+        let container = try #require(object["container"] as? [String: Any])
+        #expect(container.keys.sorted() == ["type"])
+        #expect(container["type"] as? String == "auto")
+    }
+
+    @Test
+    func codeInterpreterToolEncodesAutoContainerWithFilesAndMemoryLimit() throws {
+        let object = try encodedJSONObject(OpenAIResponseTool.codeInterpreter(OpenAIResponseCodeInterpreterTool(
+            container: .auto(fileIDs: ["file_123"], memoryLimit: .fourGB)
+        )))
+
+        #expect(object["type"] as? String == "code_interpreter")
+        let container = try #require(object["container"] as? [String: Any])
+        #expect(container["type"] as? String == "auto")
+        #expect(container["file_ids"] as? [String] == ["file_123"])
+        #expect(container["memory_limit"] as? String == "4g")
+    }
+
+    @Test
+    func codeInterpreterToolEncodesExistingContainerID() throws {
+        let object = try encodedJSONObject(OpenAIResponseTool.codeInterpreter(OpenAIResponseCodeInterpreterTool(
+            container: .id("cntr_123")
+        )))
+
+        #expect(object["type"] as? String == "code_interpreter")
+        #expect(object["container"] as? String == "cntr_123")
+    }
+
+    @Test
     func fileSearchRankerEncodesSupportedConstants() throws {
         #expect(try encodedJSONObject(["ranker": OpenAIResponseFileSearchRanker.auto])["ranker"] as? String == "auto")
         #expect(
@@ -308,6 +341,14 @@ struct OpenAIResponsesTests {
 
         #expect(object.keys.sorted() == ["type"])
         #expect(object["type"] as? String == "file_search")
+    }
+
+    @Test
+    func hostedCodeInterpreterToolChoiceEncodesObjectForm() throws {
+        let object = try encodedJSONObject(OpenAIResponseToolChoice.hosted(type: .codeInterpreter))
+
+        #expect(object.keys.sorted() == ["type"])
+        #expect(object["type"] as? String == "code_interpreter")
     }
 
     @Test
@@ -1323,6 +1364,7 @@ struct OpenAIResponsesTests {
         assertSendable(OpenAIResponseTool.function(OpenAIResponseFunctionTool(name: "lookup", parameters: [:])))
         assertSendable(OpenAIResponseTool.fileSearch(OpenAIResponseFileSearchTool(vectorStoreIDs: ["vs_123"])))
         assertSendable(OpenAIResponseTool.webSearch(OpenAIResponseWebSearchTool()))
+        assertSendable(OpenAIResponseTool.codeInterpreter(OpenAIResponseCodeInterpreterTool()))
         assertSendable(OpenAIResponseFileSearchTool(
             vectorStoreIDs: ["vs_123"],
             filters: .comparison(OpenAIFileSearchComparisonFilter(type: .eq, key: "topic", value: .string("swift"))),
@@ -1336,9 +1378,14 @@ struct OpenAIResponsesTests {
         assertSendable(OpenAIResponseFileSearchRankingOptions(ranker: .default2024_11_15))
         assertSendable(OpenAIResponseFileSearchHybridSearch(embeddingWeight: 0.8, textWeight: 0.2))
         assertSendable(OpenAIResponseFileSearchRanker.auto)
+        assertSendable(OpenAIResponseCodeInterpreterTool(container: .auto(fileIDs: ["file_123"], memoryLimit: .fourGB)))
+        assertSendable(OpenAIResponseCodeInterpreterContainer.id("cntr_123"))
+        assertSendable(OpenAIResponseCodeInterpreterMemoryLimit.sixteenGB)
         assertSendable(OpenAIResponseToolChoice.auto)
         assertSendable(OpenAIResponseToolChoice.hosted(type: .fileSearch))
+        assertSendable(OpenAIResponseToolChoice.hosted(type: .codeInterpreter))
         assertSendable(OpenAIResponseHostedToolChoiceType.fileSearch)
+        assertSendable(OpenAIResponseHostedToolChoiceType.codeInterpreter)
         assertSendable(OpenAIResponseTextConfig(format: .jsonObject, verbosity: .medium))
         assertSendable(OpenAIResponseInputMessage(role: "user", content: "Hello"))
         assertSendable(OpenAIResponseGetRequest(

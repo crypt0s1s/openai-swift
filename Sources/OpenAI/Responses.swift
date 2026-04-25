@@ -684,6 +684,7 @@ public enum OpenAIResponseTool: Encodable, Sendable, Equatable {
     case function(OpenAIResponseFunctionTool)
     case fileSearch(OpenAIResponseFileSearchTool)
     case webSearch(OpenAIResponseWebSearchTool)
+    case codeInterpreter(OpenAIResponseCodeInterpreterTool)
 
     public func encode(to encoder: any Encoder) throws {
         switch self {
@@ -692,6 +693,8 @@ public enum OpenAIResponseTool: Encodable, Sendable, Equatable {
         case let .fileSearch(tool):
             try tool.encode(to: encoder)
         case let .webSearch(tool):
+            try tool.encode(to: encoder)
+        case let .codeInterpreter(tool):
             try tool.encode(to: encoder)
         }
     }
@@ -793,6 +796,73 @@ public struct OpenAIResponseFileSearchRankingOptions: Encodable, Sendable, Equat
         case scoreThreshold = "score_threshold"
         case hybridSearch = "hybrid_search"
     }
+}
+
+public struct OpenAIResponseCodeInterpreterTool: Encodable, Sendable, Equatable {
+    public let container: OpenAIResponseCodeInterpreterContainer
+
+    public init(container: OpenAIResponseCodeInterpreterContainer = .auto()) {
+        self.container = container
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case type
+        case container
+    }
+
+    public func encode(to encoder: any Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode("code_interpreter", forKey: .type)
+        try container.encode(self.container, forKey: .container)
+    }
+}
+
+public enum OpenAIResponseCodeInterpreterContainer: Encodable, Sendable, Equatable {
+    case auto(fileIDs: [String] = [], memoryLimit: OpenAIResponseCodeInterpreterMemoryLimit? = nil)
+    case id(String)
+
+    private enum CodingKeys: String, CodingKey {
+        case type
+        case fileIDs = "file_ids"
+        case memoryLimit = "memory_limit"
+    }
+
+    public func encode(to encoder: any Encoder) throws {
+        switch self {
+        case let .auto(fileIDs, memoryLimit):
+            var container = encoder.container(keyedBy: CodingKeys.self)
+            try container.encode("auto", forKey: .type)
+            if !fileIDs.isEmpty {
+                try container.encode(fileIDs, forKey: .fileIDs)
+            }
+            try container.encodeIfPresent(memoryLimit, forKey: .memoryLimit)
+        case let .id(id):
+            var container = encoder.singleValueContainer()
+            try container.encode(id)
+        }
+    }
+}
+
+public struct OpenAIResponseCodeInterpreterMemoryLimit: RawRepresentable, ExpressibleByStringLiteral, Encodable, Sendable, Equatable, Hashable {
+    public let rawValue: String
+
+    public init(rawValue: String) {
+        self.rawValue = rawValue
+    }
+
+    public init(stringLiteral value: String) {
+        self.rawValue = value
+    }
+
+    public func encode(to encoder: any Encoder) throws {
+        var container = encoder.singleValueContainer()
+        try container.encode(rawValue)
+    }
+
+    public static let oneGB: Self = "1g"
+    public static let fourGB: Self = "4g"
+    public static let sixteenGB: Self = "16g"
+    public static let sixtyFourGB: Self = "64g"
 }
 
 public struct OpenAIResponseWebSearchTool: Encodable, Sendable, Equatable {
@@ -966,6 +1036,7 @@ public struct OpenAIResponseHostedToolChoiceType: RawRepresentable, Codable, Sen
     public init(from decoder: any Decoder) throws { rawValue = try decoder.singleValueContainer().decode(String.self) }
     public func encode(to encoder: any Encoder) throws { var container = encoder.singleValueContainer(); try container.encode(rawValue) }
     public static let fileSearch = Self(rawValue: "file_search")
+    public static let codeInterpreter = Self(rawValue: "code_interpreter")
 }
 
 public struct OpenAIResponseTextConfig: Encodable, Sendable, Equatable {
