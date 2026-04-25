@@ -351,6 +351,36 @@ struct OpenAIResponsesTests {
     }
 
     @Test
+    func imageGenerationToolEncodesBareType() throws {
+        let object = try encodedJSONObject(OpenAIResponseTool.imageGeneration(OpenAIResponseImageGenerationTool()))
+
+        #expect(object.keys.sorted() == ["type"])
+        #expect(object["type"] as? String == "image_generation")
+    }
+
+    @Test
+    func imageGenerationToolEncodesOptionsWithSnakeCaseKeys() throws {
+        let object = try encodedJSONObject(OpenAIResponseTool.imageGeneration(OpenAIResponseImageGenerationTool(
+            model: "gpt-image-1",
+            size: .square,
+            quality: .high,
+            outputFormat: .webp,
+            background: .transparent,
+            moderation: .low,
+            outputCompression: 80
+        )))
+
+        #expect(object["type"] as? String == "image_generation")
+        #expect(object["model"] as? String == "gpt-image-1")
+        #expect(object["size"] as? String == "1024x1024")
+        #expect(object["quality"] as? String == "high")
+        #expect(object["output_format"] as? String == "webp")
+        #expect(object["background"] as? String == "transparent")
+        #expect(object["moderation"] as? String == "low")
+        #expect(object["output_compression"] as? Int == 80)
+    }
+
+    @Test
     func fileSearchRankerEncodesSupportedConstants() throws {
         #expect(try encodedJSONObject(["ranker": OpenAIResponseFileSearchRanker.auto])["ranker"] as? String == "auto")
         #expect(
@@ -373,6 +403,14 @@ struct OpenAIResponsesTests {
 
         #expect(object.keys.sorted() == ["type"])
         #expect(object["type"] as? String == "code_interpreter")
+    }
+
+    @Test
+    func hostedImageGenerationToolChoiceEncodesObjectForm() throws {
+        let object = try encodedJSONObject(OpenAIResponseToolChoice.hosted(type: .imageGeneration))
+
+        #expect(object.keys.sorted() == ["type"])
+        #expect(object["type"] as? String == "image_generation")
     }
 
     @Test
@@ -1313,6 +1351,29 @@ struct OpenAIResponsesTests {
         #expect(result.attributes?["score_bucket"] == .integer(2))
         #expect(result.attributes?["public"] == .bool(true))
         #expect(response.fileSearchCalls.count == 1)
+    }
+
+    @Test
+    func imageGenerationCallOutputItemDecodesResult() throws {
+        let response = try JSONDecoder().decode(OpenAIResponse.self, from: Data("""
+        {
+          "id": "resp_123",
+          "output": [
+            {
+              "id": "ig_123",
+              "type": "image_generation_call",
+              "status": "completed",
+              "result": "base64-result"
+            }
+          ]
+        }
+        """.utf8))
+
+        let item = try #require(response.output?.first)
+        #expect(item.id == "ig_123")
+        #expect(item.type == "image_generation_call")
+        #expect(item.status == "completed")
+        #expect(item.result == "base64-result")
     }
 
     @Test

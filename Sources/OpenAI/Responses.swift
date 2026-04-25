@@ -849,6 +849,7 @@ public enum OpenAIResponseTool: Encodable, Sendable, Equatable {
     case fileSearch(OpenAIResponseFileSearchTool)
     case webSearch(OpenAIResponseWebSearchTool)
     case codeInterpreter(OpenAIResponseCodeInterpreterTool)
+    case imageGeneration(OpenAIResponseImageGenerationTool)
 
     public func encode(to encoder: any Encoder) throws {
         switch self {
@@ -859,6 +860,8 @@ public enum OpenAIResponseTool: Encodable, Sendable, Equatable {
         case let .webSearch(tool):
             try tool.encode(to: encoder)
         case let .codeInterpreter(tool):
+            try tool.encode(to: encoder)
+        case let .imageGeneration(tool):
             try tool.encode(to: encoder)
         }
     }
@@ -1027,6 +1030,108 @@ public struct OpenAIResponseCodeInterpreterMemoryLimit: RawRepresentable, Expres
     public static let fourGB: Self = "4g"
     public static let sixteenGB: Self = "16g"
     public static let sixtyFourGB: Self = "64g"
+}
+
+public struct OpenAIResponseImageGenerationTool: Encodable, Sendable, Equatable {
+    public let model: String?
+    public let size: OpenAIResponseImageGenerationSize?
+    public let quality: OpenAIResponseImageGenerationQuality?
+    public let outputFormat: OpenAIResponseImageGenerationOutputFormat?
+    public let background: OpenAIResponseImageGenerationBackground?
+    public let moderation: OpenAIResponseImageGenerationModeration?
+    public let outputCompression: Int?
+
+    public init(
+        model: String? = nil,
+        size: OpenAIResponseImageGenerationSize? = nil,
+        quality: OpenAIResponseImageGenerationQuality? = nil,
+        outputFormat: OpenAIResponseImageGenerationOutputFormat? = nil,
+        background: OpenAIResponseImageGenerationBackground? = nil,
+        moderation: OpenAIResponseImageGenerationModeration? = nil,
+        outputCompression: Int? = nil
+    ) {
+        self.model = model
+        self.size = size
+        self.quality = quality
+        self.outputFormat = outputFormat
+        self.background = background
+        self.moderation = moderation
+        self.outputCompression = outputCompression
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case type
+        case model
+        case size
+        case quality
+        case outputFormat = "output_format"
+        case background
+        case moderation
+        case outputCompression = "output_compression"
+    }
+
+    public func encode(to encoder: any Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode("image_generation", forKey: .type)
+        try container.encodeIfPresent(model, forKey: .model)
+        try container.encodeIfPresent(size, forKey: .size)
+        try container.encodeIfPresent(quality, forKey: .quality)
+        try container.encodeIfPresent(outputFormat, forKey: .outputFormat)
+        try container.encodeIfPresent(background, forKey: .background)
+        try container.encodeIfPresent(moderation, forKey: .moderation)
+        try container.encodeIfPresent(outputCompression, forKey: .outputCompression)
+    }
+}
+
+public struct OpenAIResponseImageGenerationSize: RawRepresentable, ExpressibleByStringLiteral, Encodable, Sendable, Equatable, Hashable {
+    public let rawValue: String
+    public init(rawValue: String) { self.rawValue = rawValue }
+    public init(stringLiteral value: String) { rawValue = value }
+    public func encode(to encoder: any Encoder) throws { var container = encoder.singleValueContainer(); try container.encode(rawValue) }
+    public static let auto = Self(rawValue: "auto")
+    public static let square = Self(rawValue: "1024x1024")
+    public static let portrait = Self(rawValue: "1024x1536")
+    public static let landscape = Self(rawValue: "1536x1024")
+}
+
+public struct OpenAIResponseImageGenerationQuality: RawRepresentable, ExpressibleByStringLiteral, Encodable, Sendable, Equatable, Hashable {
+    public let rawValue: String
+    public init(rawValue: String) { self.rawValue = rawValue }
+    public init(stringLiteral value: String) { rawValue = value }
+    public func encode(to encoder: any Encoder) throws { var container = encoder.singleValueContainer(); try container.encode(rawValue) }
+    public static let auto = Self(rawValue: "auto")
+    public static let low = Self(rawValue: "low")
+    public static let medium = Self(rawValue: "medium")
+    public static let high = Self(rawValue: "high")
+}
+
+public struct OpenAIResponseImageGenerationOutputFormat: RawRepresentable, ExpressibleByStringLiteral, Encodable, Sendable, Equatable, Hashable {
+    public let rawValue: String
+    public init(rawValue: String) { self.rawValue = rawValue }
+    public init(stringLiteral value: String) { rawValue = value }
+    public func encode(to encoder: any Encoder) throws { var container = encoder.singleValueContainer(); try container.encode(rawValue) }
+    public static let png = Self(rawValue: "png")
+    public static let jpeg = Self(rawValue: "jpeg")
+    public static let webp = Self(rawValue: "webp")
+}
+
+public struct OpenAIResponseImageGenerationBackground: RawRepresentable, ExpressibleByStringLiteral, Encodable, Sendable, Equatable, Hashable {
+    public let rawValue: String
+    public init(rawValue: String) { self.rawValue = rawValue }
+    public init(stringLiteral value: String) { rawValue = value }
+    public func encode(to encoder: any Encoder) throws { var container = encoder.singleValueContainer(); try container.encode(rawValue) }
+    public static let auto = Self(rawValue: "auto")
+    public static let transparent = Self(rawValue: "transparent")
+    public static let opaque = Self(rawValue: "opaque")
+}
+
+public struct OpenAIResponseImageGenerationModeration: RawRepresentable, ExpressibleByStringLiteral, Encodable, Sendable, Equatable, Hashable {
+    public let rawValue: String
+    public init(rawValue: String) { self.rawValue = rawValue }
+    public init(stringLiteral value: String) { rawValue = value }
+    public func encode(to encoder: any Encoder) throws { var container = encoder.singleValueContainer(); try container.encode(rawValue) }
+    public static let auto = Self(rawValue: "auto")
+    public static let low = Self(rawValue: "low")
 }
 
 public struct OpenAIResponseWebSearchTool: Encodable, Sendable, Equatable {
@@ -1201,6 +1306,7 @@ public struct OpenAIResponseHostedToolChoiceType: RawRepresentable, Codable, Sen
     public func encode(to encoder: any Encoder) throws { var container = encoder.singleValueContainer(); try container.encode(rawValue) }
     public static let fileSearch = Self(rawValue: "file_search")
     public static let codeInterpreter = Self(rawValue: "code_interpreter")
+    public static let imageGeneration = Self(rawValue: "image_generation")
 }
 
 public struct OpenAIResponseTextConfig: Encodable, Sendable, Equatable {
@@ -1369,6 +1475,7 @@ public struct OpenAIResponseOutputItem: Decodable, Sendable, Equatable {
     public let summary: [OpenAIResponseReasoningSummaryPart]?
     public let queries: [String]?
     public let results: [OpenAIResponseFileSearchResult]?
+    public let result: String?
 
     private enum CodingKeys: String, CodingKey {
         case id
@@ -1383,6 +1490,7 @@ public struct OpenAIResponseOutputItem: Decodable, Sendable, Equatable {
         case summary
         case queries
         case results
+        case result
     }
 }
 
