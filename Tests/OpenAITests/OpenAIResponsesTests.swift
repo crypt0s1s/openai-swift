@@ -173,6 +173,107 @@ struct OpenAIResponsesTests {
     }
 
     @Test
+    func fileSearchToolEncodesFullShape() async throws {
+        let transport = FakeOpenAITransport()
+        transport.enqueueResponse(successResponse())
+        let client = OpenAIClient(apiKey: "key", transport: transport)
+
+        _ = try await client.responses.create(OpenAIResponseCreateRequest(
+            model: "gpt-4.1-mini",
+            input: "Hello",
+            tools: [.fileSearch(OpenAIResponseFileSearchTool(
+                vectorStoreIDs: ["vs_123"],
+                filters: .comparison(OpenAIFileSearchComparisonFilter(
+                    type: .eq,
+                    key: "topic",
+                    value: .string("swift")
+                )),
+                maxNumResults: 12,
+                rankingOptions: OpenAIResponseFileSearchRankingOptions(
+                    ranker: .default2024_11_15,
+                    scoreThreshold: 0.42,
+                    hybridSearch: OpenAIResponseFileSearchHybridSearch(
+                        embeddingWeight: 0.7,
+                        textWeight: 0.3
+                    )
+                )
+            ))]
+        ))
+
+        let object = try requestObject(from: transport)
+        let tools = try #require(object["tools"] as? [[String: Any]])
+        let tool = try #require(tools.first)
+        #expect(tool["type"] as? String == "file_search")
+        #expect(tool["vector_store_ids"] as? [String] == ["vs_123"])
+        #expect(tool["max_num_results"] as? Int == 12)
+        let filters = try #require(tool["filters"] as? [String: Any])
+        #expect(filters["type"] as? String == "eq")
+        #expect(filters["key"] as? String == "topic")
+        #expect(filters["value"] as? String == "swift")
+        let rankingOptions = try #require(tool["ranking_options"] as? [String: Any])
+        #expect(rankingOptions["ranker"] as? String == "default-2024-11-15")
+        #expect(rankingOptions["score_threshold"] as? Double == 0.42)
+        let hybridSearch = try #require(rankingOptions["hybrid_search"] as? [String: Any])
+        #expect(hybridSearch["embedding_weight"] as? Double == 0.7)
+        #expect(hybridSearch["text_weight"] as? Double == 0.3)
+    }
+
+    @Test
+    func fileSearchToolOmitsOptionalFieldsWhenNil() throws {
+        let object = try encodedJSONObject(OpenAIResponseTool.fileSearch(OpenAIResponseFileSearchTool(
+            vectorStoreIDs: ["vs_123"]
+        )))
+
+        #expect(object["type"] as? String == "file_search")
+        #expect(object["vector_store_ids"] as? [String] == ["vs_123"])
+        #expect(object["filters"] == nil)
+        #expect(object["max_num_results"] == nil)
+        #expect(object["ranking_options"] == nil)
+    }
+
+    @Test
+    func fileSearchRankerEncodesSupportedConstants() throws {
+        #expect(try encodedJSONObject(["ranker": OpenAIResponseFileSearchRanker.auto])["ranker"] as? String == "auto")
+        #expect(
+            try encodedJSONObject(["ranker": OpenAIResponseFileSearchRanker.default2024_11_15])["ranker"] as? String
+                == "default-2024-11-15"
+        )
+    }
+
+    @Test
+    func hostedFileSearchToolChoiceEncodesObjectForm() throws {
+        let object = try encodedJSONObject(OpenAIResponseToolChoice.hosted(type: .fileSearch))
+
+        #expect(object.keys.sorted() == ["type"])
+        #expect(object["type"] as? String == "file_search")
+    }
+
+    @Test
+    func fileSearchFilterAliasesEncodeComparisonAndCompoundFilters() throws {
+        let comparison = try encodedJSONObject(OpenAIFileSearchFilter.comparison(OpenAIFileSearchComparisonFilter(
+            type: .gte,
+            key: "year",
+            value: .integer(2024)
+        )))
+        #expect(comparison["type"] as? String == "gte")
+        #expect(comparison["key"] as? String == "year")
+        #expect(comparison["value"] as? Int == 2024)
+
+        let compound = try encodedJSONObject(OpenAIFileSearchFilter.compound(OpenAIFileSearchCompoundFilter(
+            type: .and,
+            filters: [
+                .comparison(OpenAIFileSearchComparisonFilter(type: .eq, key: "kind", value: .string("doc"))),
+                .comparison(OpenAIFileSearchComparisonFilter(type: .lt, key: "rank", value: .integer(10))),
+            ]
+        )))
+        #expect(compound["type"] as? String == "and")
+        let filters = try #require(compound["filters"] as? [[String: Any]])
+        #expect(filters.count == 2)
+        #expect(filters[0]["type"] as? String == "eq")
+        #expect(filters[1]["type"] as? String == "lt")
+    }
+
+    @Test
     func structuredOutputJSONSchemaEncodesDescriptionAndStrict() async throws {
         let transport = FakeOpenAITransport()
         transport.enqueueResponse(successResponse())
@@ -380,6 +481,89 @@ struct OpenAIResponsesTests {
         let event = try #require(events.first)
         #expect(event.rawJSON == Data(raw.utf8))
         #expect(event.response?.functionCalls.first?.callID == "call_123")
+    }
+
+    @Test
+    func streamFileSearchCallLifecycleEventsDecode() throws {
+        let searching = try JSONDecoder().decode(
+            OpenAIResponseStreamEvent.self,
+            from: Data(#"{"type":"response.file_search_call.searching","sequence_number":1,"item_id":"fs_123","output_index":0}"#.utf8)
+        )
+        #expect(searching.type == "response.file_search_call.searching")
+        #expect(searching.itemID == "fs_123")
+        #expect(searching.outputIndex == 0)
+
+        let completed = try JSONDecoder().decode(
+            OpenAIResponseStreamEvent.self,
+            from: Data(#"{"type":"response.file_search_call.completed","sequence_number":2,"item_id":"fs_123","output_index":0}"#.utf8)
+        )
+        #expect(completed.type == "response.file_search_call.completed")
+        #expect(completed.itemID == "fs_123")
+        #expect(completed.outputIndex == 0)
+    }
+
+    @Test
+    func streamOutputItemDonePreservesFileSearchCallItem() throws {
+        let raw = """
+        {
+          "type": "response.output_item.done",
+          "sequence_number": 3,
+          "item": {
+            "id": "fs_123",
+            "type": "file_search_call",
+            "status": "completed",
+            "queries": ["swift concurrency"],
+            "results": [
+              {
+                "file_id": "file_123",
+                "filename": "guide.md",
+                "score": 0.99,
+                "text": "Use actors.",
+                "attributes": { "category": "docs" }
+              }
+            ]
+          }
+        }
+        """
+
+        let event = try JSONDecoder().decode(OpenAIResponseStreamEvent.self, from: Data(raw.utf8))
+
+        let item = try #require(event.item)
+        #expect(item.id == "fs_123")
+        #expect(item.type == "file_search_call")
+        #expect(item.status == "completed")
+        #expect(item.queries == ["swift concurrency"])
+        #expect(item.results?.first?.fileID == "file_123")
+        #expect(item.results?.first?.filename == "guide.md")
+    }
+
+    @Test
+    func streamOutputTextAnnotationAddedDecodesAnnotationAndIndex() throws {
+        let raw = """
+        {
+          "type": "response.output_text.annotation.added",
+          "sequence_number": 4,
+          "item_id": "msg_123",
+          "output_index": 0,
+          "content_index": 0,
+          "annotation_index": 1,
+          "annotation": {
+            "type": "file_citation",
+            "file_id": "file_123",
+            "filename": "guide.md",
+            "index": 8
+          }
+        }
+        """
+
+        let event = try JSONDecoder().decode(OpenAIResponseStreamEvent.self, from: Data(raw.utf8))
+
+        #expect(event.type == "response.output_text.annotation.added")
+        #expect(event.annotationIndex == 1)
+        #expect(event.annotation?.type == "file_citation")
+        #expect(event.annotation?.fileID == "file_123")
+        #expect(event.annotation?.filename == "guide.md")
+        #expect(event.annotation?.index == 8)
     }
 
     @Test
@@ -827,6 +1011,116 @@ struct OpenAIResponsesTests {
     }
 
     @Test
+    func fileSearchCallOutputItemDecodesAndConvenienceFiltersCalls() throws {
+        let response = try JSONDecoder().decode(OpenAIResponse.self, from: Data("""
+        {
+          "id": "resp_123",
+          "output": [
+            {
+              "id": "fs_123",
+              "type": "file_search_call",
+              "status": "completed",
+              "queries": ["swift responses", "file search"],
+              "results": [
+                {
+                  "attributes": {
+                    "topic": "swift",
+                    "score_bucket": 2,
+                    "public": true
+                  },
+                  "file_id": "file_123",
+                  "filename": "responses.md",
+                  "score": 0.87,
+                  "text": "Responses file search."
+                }
+              ]
+            },
+            { "type": "message" }
+          ]
+        }
+        """.utf8))
+
+        let call = try #require(response.fileSearchCalls.first)
+        #expect(call.id == "fs_123")
+        #expect(call.queries == ["swift responses", "file search"])
+        #expect(call.status == "completed")
+        let result = try #require(call.results?.first)
+        #expect(result.fileID == "file_123")
+        #expect(result.filename == "responses.md")
+        #expect(result.score == 0.87)
+        #expect(result.text == "Responses file search.")
+        #expect(result.attributes?["topic"] == .string("swift"))
+        #expect(result.attributes?["score_bucket"] == .integer(2))
+        #expect(result.attributes?["public"] == .bool(true))
+        #expect(response.fileSearchCalls.count == 1)
+    }
+
+    @Test
+    func outputTextDecodesFileSearchAnnotations() throws {
+        let response = try JSONDecoder().decode(OpenAIResponse.self, from: Data("""
+        {
+          "id": "resp_123",
+          "output": [
+            {
+              "type": "message",
+              "content": [
+                {
+                  "type": "output_text",
+                  "text": "See cited sources.",
+                  "annotations": [
+                    {
+                      "type": "file_citation",
+                      "file_id": "file_123",
+                      "filename": "source.md",
+                      "index": 4
+                    },
+                    {
+                      "type": "url_citation",
+                      "start_index": 0,
+                      "end_index": 3,
+                      "title": "Docs",
+                      "url": "https://example.com/docs"
+                    },
+                    {
+                      "type": "container_file_citation",
+                      "container_id": "cntr_123",
+                      "file_id": "file_456",
+                      "filename": "container.txt"
+                    },
+                    {
+                      "type": "file_path",
+                      "file_id": "file_789",
+                      "filename": "path.txt",
+                      "index": 9
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+        """.utf8))
+
+        let annotations = try #require(response.output?.first?.content?.first?.annotations)
+        #expect(annotations.count == 4)
+        #expect(annotations[0].type == "file_citation")
+        #expect(annotations[0].fileID == "file_123")
+        #expect(annotations[0].filename == "source.md")
+        #expect(annotations[0].index == 4)
+        #expect(annotations[1].type == "url_citation")
+        #expect(annotations[1].startIndex == 0)
+        #expect(annotations[1].endIndex == 3)
+        #expect(annotations[1].title == "Docs")
+        #expect(annotations[1].url == "https://example.com/docs")
+        #expect(annotations[2].type == "container_file_citation")
+        #expect(annotations[2].containerID == "cntr_123")
+        #expect(annotations[2].fileID == "file_456")
+        #expect(annotations[3].type == "file_path")
+        #expect(annotations[3].fileID == "file_789")
+        #expect(annotations[3].filename == "path.txt")
+    }
+
+    @Test
     func reasoningSummaryItemDecodesWithoutFailing() throws {
         let response = try JSONDecoder().decode(OpenAIResponse.self, from: Data("""
         {
@@ -932,7 +1226,23 @@ struct OpenAIResponsesTests {
         ]))
         assertSendable(OpenAIJSONValue.integer(1))
         assertSendable(OpenAIResponseTool.function(OpenAIResponseFunctionTool(name: "lookup", parameters: [:])))
+        assertSendable(OpenAIResponseTool.fileSearch(OpenAIResponseFileSearchTool(vectorStoreIDs: ["vs_123"])))
+        assertSendable(OpenAIResponseFileSearchTool(
+            vectorStoreIDs: ["vs_123"],
+            filters: .comparison(OpenAIFileSearchComparisonFilter(type: .eq, key: "topic", value: .string("swift"))),
+            maxNumResults: 5,
+            rankingOptions: OpenAIResponseFileSearchRankingOptions(
+                ranker: .auto,
+                scoreThreshold: 0.5,
+                hybridSearch: OpenAIResponseFileSearchHybridSearch(embeddingWeight: 0.8, textWeight: 0.2)
+            )
+        ))
+        assertSendable(OpenAIResponseFileSearchRankingOptions(ranker: .default2024_11_15))
+        assertSendable(OpenAIResponseFileSearchHybridSearch(embeddingWeight: 0.8, textWeight: 0.2))
+        assertSendable(OpenAIResponseFileSearchRanker.auto)
         assertSendable(OpenAIResponseToolChoice.auto)
+        assertSendable(OpenAIResponseToolChoice.hosted(type: .fileSearch))
+        assertSendable(OpenAIResponseHostedToolChoiceType.fileSearch)
         assertSendable(OpenAIResponseTextConfig(format: .jsonObject, verbosity: .medium))
         assertSendable(OpenAIResponseInputMessage(role: "user", content: "Hello"))
         assertSendable(OpenAIResponseGetRequest(
@@ -945,7 +1255,9 @@ struct OpenAIResponsesTests {
         assertSendable(try! JSONDecoder().decode(OpenAIResponse.self, from: Data(#"{"id":"resp_123"}"#.utf8)))
         assertSendable(try! JSONDecoder().decode(OpenAIResponseUsage.self, from: Data(#"{}"#.utf8)))
         assertSendable(try! JSONDecoder().decode(OpenAIResponseOutputItem.self, from: Data(#"{}"#.utf8)))
+        assertSendable(try! JSONDecoder().decode(OpenAIResponseFileSearchResult.self, from: Data(#"{}"#.utf8)))
         assertSendable(try! JSONDecoder().decode(OpenAIResponseContent.self, from: Data(#"{}"#.utf8)))
+        assertSendable(try! JSONDecoder().decode(OpenAIResponseTextAnnotation.self, from: Data(#"{}"#.utf8)))
         assertSendable(try! JSONDecoder().decode(OpenAIResponseReasoningSummaryPart.self, from: Data(#"{}"#.utf8)))
     }
 

@@ -232,6 +232,8 @@ public struct OpenAIResponseStreamEvent: Decodable, Sendable, Equatable {
     public let arguments: String?
     public let name: String?
     public let text: String?
+    public let annotation: OpenAIResponseTextAnnotation?
+    public let annotationIndex: Int?
     public let item: OpenAIResponseOutputItem?
     public let itemID: String?
     public let outputIndex: Int?
@@ -248,6 +250,8 @@ public struct OpenAIResponseStreamEvent: Decodable, Sendable, Equatable {
         arguments = try container.decodeIfPresent(String.self, forKey: .arguments)
         name = try container.decodeIfPresent(String.self, forKey: .name)
         text = try container.decodeIfPresent(String.self, forKey: .text)
+        annotation = try container.decodeIfPresent(OpenAIResponseTextAnnotation.self, forKey: .annotation)
+        annotationIndex = try container.decodeIfPresent(Int.self, forKey: .annotationIndex)
         item = try container.decodeIfPresent(OpenAIResponseOutputItem.self, forKey: .item)
         itemID = try container.decodeIfPresent(String.self, forKey: .itemID)
         outputIndex = try container.decodeIfPresent(Int.self, forKey: .outputIndex)
@@ -272,6 +276,8 @@ public struct OpenAIResponseStreamEvent: Decodable, Sendable, Equatable {
         arguments = decoded.arguments
         name = decoded.name
         text = decoded.text
+        annotation = decoded.annotation
+        annotationIndex = decoded.annotationIndex
         item = decoded.item
         itemID = decoded.itemID
         outputIndex = decoded.outputIndex
@@ -288,6 +294,8 @@ public struct OpenAIResponseStreamEvent: Decodable, Sendable, Equatable {
         case arguments
         case name
         case text
+        case annotation
+        case annotationIndex = "annotation_index"
         case item
         case itemID = "item_id"
         case outputIndex = "output_index"
@@ -303,6 +311,8 @@ public struct OpenAIResponseStreamEvent: Decodable, Sendable, Equatable {
         let arguments: String?
         let name: String?
         let text: String?
+        let annotation: OpenAIResponseTextAnnotation?
+        let annotationIndex: Int?
         let item: OpenAIResponseOutputItem?
         let itemID: String?
         let outputIndex: Int?
@@ -317,6 +327,8 @@ public struct OpenAIResponseStreamEvent: Decodable, Sendable, Equatable {
             case arguments
             case name
             case text
+            case annotation
+            case annotationIndex = "annotation_index"
             case item
             case itemID = "item_id"
             case outputIndex = "output_index"
@@ -615,10 +627,13 @@ public enum OpenAIJSONValue: Codable, Sendable, Equatable {
 
 public enum OpenAIResponseTool: Encodable, Sendable, Equatable {
     case function(OpenAIResponseFunctionTool)
+    case fileSearch(OpenAIResponseFileSearchTool)
 
     public func encode(to encoder: any Encoder) throws {
         switch self {
         case let .function(tool):
+            try tool.encode(to: encoder)
+        case let .fileSearch(tool):
             try tool.encode(to: encoder)
         }
     }
@@ -660,11 +675,99 @@ public struct OpenAIResponseFunctionTool: Encodable, Sendable, Equatable {
     }
 }
 
+public typealias OpenAIFileSearchFilter = OpenAIVectorStoreSearchFilter
+public typealias OpenAIFileSearchComparisonFilter = OpenAIVectorStoreSearchComparisonFilter
+public typealias OpenAIFileSearchCompoundFilter = OpenAIVectorStoreSearchCompoundFilter
+
+public struct OpenAIResponseFileSearchTool: Encodable, Sendable, Equatable {
+    public let vectorStoreIDs: [String]
+    public let filters: OpenAIFileSearchFilter?
+    public let maxNumResults: Int64?
+    public let rankingOptions: OpenAIResponseFileSearchRankingOptions?
+
+    public init(
+        vectorStoreIDs: [String],
+        filters: OpenAIFileSearchFilter? = nil,
+        maxNumResults: Int64? = nil,
+        rankingOptions: OpenAIResponseFileSearchRankingOptions? = nil
+    ) {
+        self.vectorStoreIDs = vectorStoreIDs
+        self.filters = filters
+        self.maxNumResults = maxNumResults
+        self.rankingOptions = rankingOptions
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case type
+        case vectorStoreIDs = "vector_store_ids"
+        case filters
+        case maxNumResults = "max_num_results"
+        case rankingOptions = "ranking_options"
+    }
+
+    public func encode(to encoder: any Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode("file_search", forKey: .type)
+        try container.encode(vectorStoreIDs, forKey: .vectorStoreIDs)
+        try container.encodeIfPresent(filters, forKey: .filters)
+        try container.encodeIfPresent(maxNumResults, forKey: .maxNumResults)
+        try container.encodeIfPresent(rankingOptions, forKey: .rankingOptions)
+    }
+}
+
+public struct OpenAIResponseFileSearchRankingOptions: Encodable, Sendable, Equatable {
+    public let ranker: OpenAIResponseFileSearchRanker?
+    public let scoreThreshold: Double?
+    public let hybridSearch: OpenAIResponseFileSearchHybridSearch?
+
+    public init(
+        ranker: OpenAIResponseFileSearchRanker? = nil,
+        scoreThreshold: Double? = nil,
+        hybridSearch: OpenAIResponseFileSearchHybridSearch? = nil
+    ) {
+        self.ranker = ranker
+        self.scoreThreshold = scoreThreshold
+        self.hybridSearch = hybridSearch
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case ranker
+        case scoreThreshold = "score_threshold"
+        case hybridSearch = "hybrid_search"
+    }
+}
+
+public struct OpenAIResponseFileSearchHybridSearch: Encodable, Sendable, Equatable {
+    public let embeddingWeight: Double
+    public let textWeight: Double
+
+    public init(embeddingWeight: Double, textWeight: Double) {
+        self.embeddingWeight = embeddingWeight
+        self.textWeight = textWeight
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case embeddingWeight = "embedding_weight"
+        case textWeight = "text_weight"
+    }
+}
+
+public struct OpenAIResponseFileSearchRanker: RawRepresentable, Codable, Sendable, Equatable, Hashable, ExpressibleByStringLiteral {
+    public let rawValue: String
+    public init(rawValue: String) { self.rawValue = rawValue }
+    public init(stringLiteral value: String) { rawValue = value }
+    public init(from decoder: any Decoder) throws { rawValue = try decoder.singleValueContainer().decode(String.self) }
+    public func encode(to encoder: any Encoder) throws { var container = encoder.singleValueContainer(); try container.encode(rawValue) }
+    public static let auto = Self(rawValue: "auto")
+    public static let default2024_11_15 = Self(rawValue: "default-2024-11-15")
+}
+
 public enum OpenAIResponseToolChoice: Encodable, Sendable, Equatable {
     case auto
     case none
     case required
     case function(name: String)
+    case hosted(type: OpenAIResponseHostedToolChoiceType)
 
     public func encode(to encoder: any Encoder) throws {
         switch self {
@@ -681,6 +784,9 @@ public enum OpenAIResponseToolChoice: Encodable, Sendable, Equatable {
             var container = encoder.container(keyedBy: CodingKeys.self)
             try container.encode("function", forKey: .type)
             try container.encode(name, forKey: .name)
+        case let .hosted(type):
+            var container = encoder.container(keyedBy: CodingKeys.self)
+            try container.encode(type, forKey: .type)
         }
     }
 
@@ -688,6 +794,15 @@ public enum OpenAIResponseToolChoice: Encodable, Sendable, Equatable {
         case type
         case name
     }
+}
+
+public struct OpenAIResponseHostedToolChoiceType: RawRepresentable, Codable, Sendable, Equatable, Hashable, ExpressibleByStringLiteral {
+    public let rawValue: String
+    public init(rawValue: String) { self.rawValue = rawValue }
+    public init(stringLiteral value: String) { rawValue = value }
+    public init(from decoder: any Decoder) throws { rawValue = try decoder.singleValueContainer().decode(String.self) }
+    public func encode(to encoder: any Encoder) throws { var container = encoder.singleValueContainer(); try container.encode(rawValue) }
+    public static let fileSearch = Self(rawValue: "file_search")
 }
 
 public struct OpenAIResponseTextConfig: Encodable, Sendable, Equatable {
@@ -784,6 +899,12 @@ public struct OpenAIResponse: Decodable, Sendable, Equatable {
         } ?? []
     }
 
+    public var fileSearchCalls: [OpenAIResponseOutputItem] {
+        output?.filter { item in
+            item.type == "file_search_call"
+        } ?? []
+    }
+
     public static func == (lhs: OpenAIResponse, rhs: OpenAIResponse) -> Bool {
         lhs.id == rhs.id
             && lhs.object == rhs.object
@@ -848,6 +969,8 @@ public struct OpenAIResponseOutputItem: Decodable, Sendable, Equatable {
     public let name: String?
     public let namespace: String?
     public let summary: [OpenAIResponseReasoningSummaryPart]?
+    public let queries: [String]?
+    public let results: [OpenAIResponseFileSearchResult]?
 
     private enum CodingKeys: String, CodingKey {
         case id
@@ -860,12 +983,55 @@ public struct OpenAIResponseOutputItem: Decodable, Sendable, Equatable {
         case name
         case namespace
         case summary
+        case queries
+        case results
+    }
+}
+
+public struct OpenAIResponseFileSearchResult: Decodable, Sendable, Equatable {
+    public let attributes: [String: OpenAIJSONValue]?
+    public let fileID: String?
+    public let filename: String?
+    public let score: Double?
+    public let text: String?
+
+    private enum CodingKeys: String, CodingKey {
+        case attributes
+        case fileID = "file_id"
+        case filename
+        case score
+        case text
     }
 }
 
 public struct OpenAIResponseContent: Decodable, Sendable, Equatable {
     public let type: String?
     public let text: String?
+    public let annotations: [OpenAIResponseTextAnnotation]?
+}
+
+public struct OpenAIResponseTextAnnotation: Decodable, Sendable, Equatable {
+    public let type: String?
+    public let fileID: String?
+    public let filename: String?
+    public let index: Int?
+    public let startIndex: Int?
+    public let endIndex: Int?
+    public let title: String?
+    public let url: String?
+    public let containerID: String?
+
+    private enum CodingKeys: String, CodingKey {
+        case type
+        case fileID = "file_id"
+        case filename
+        case index
+        case startIndex = "start_index"
+        case endIndex = "end_index"
+        case title
+        case url
+        case containerID = "container_id"
+    }
 }
 
 public struct OpenAIResponseReasoningSummaryPart: Decodable, Sendable, Equatable {
