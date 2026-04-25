@@ -360,6 +360,7 @@ public struct OpenAIResponseCreateRequest: Encodable, Sendable, Equatable {
     public let input: OpenAIResponseInput
     public let instructions: String?
     public let previousResponseID: String?
+    public let conversation: String?
     public let tools: [OpenAIResponseTool]
     public let toolChoice: OpenAIResponseToolChoice?
     public let text: OpenAIResponseTextConfig?
@@ -375,6 +376,7 @@ public struct OpenAIResponseCreateRequest: Encodable, Sendable, Equatable {
         input: OpenAIResponseInput,
         instructions: String? = nil,
         previousResponseID: String? = nil,
+        conversation: String? = nil,
         tools: [OpenAIResponseTool] = [],
         toolChoice: OpenAIResponseToolChoice? = nil,
         text: OpenAIResponseTextConfig? = nil,
@@ -389,6 +391,7 @@ public struct OpenAIResponseCreateRequest: Encodable, Sendable, Equatable {
         self.input = input
         self.instructions = instructions
         self.previousResponseID = previousResponseID
+        self.conversation = conversation
         self.tools = tools
         self.toolChoice = toolChoice
         self.text = text
@@ -405,6 +408,7 @@ public struct OpenAIResponseCreateRequest: Encodable, Sendable, Equatable {
         input: String,
         instructions: String? = nil,
         previousResponseID: String? = nil,
+        conversation: String? = nil,
         tools: [OpenAIResponseTool] = [],
         toolChoice: OpenAIResponseToolChoice? = nil,
         text: OpenAIResponseTextConfig? = nil,
@@ -420,6 +424,7 @@ public struct OpenAIResponseCreateRequest: Encodable, Sendable, Equatable {
             input: .text(input),
             instructions: instructions,
             previousResponseID: previousResponseID,
+            conversation: conversation,
             tools: tools,
             toolChoice: toolChoice,
             text: text,
@@ -437,6 +442,7 @@ public struct OpenAIResponseCreateRequest: Encodable, Sendable, Equatable {
         input: [OpenAIResponseInputMessage],
         instructions: String? = nil,
         previousResponseID: String? = nil,
+        conversation: String? = nil,
         tools: [OpenAIResponseTool] = [],
         toolChoice: OpenAIResponseToolChoice? = nil,
         text: OpenAIResponseTextConfig? = nil,
@@ -452,6 +458,7 @@ public struct OpenAIResponseCreateRequest: Encodable, Sendable, Equatable {
             input: .messages(input),
             instructions: instructions,
             previousResponseID: previousResponseID,
+            conversation: conversation,
             tools: tools,
             toolChoice: toolChoice,
             text: text,
@@ -474,6 +481,7 @@ public struct OpenAIResponseCreateRequest: Encodable, Sendable, Equatable {
         try container.encode(input, forKey: .input)
         try container.encodeIfPresent(instructions, forKey: .instructions)
         try container.encodeIfPresent(previousResponseID, forKey: .previousResponseID)
+        try container.encodeIfPresent(conversation, forKey: .conversation)
         if !tools.isEmpty {
             try container.encode(tools, forKey: .tools)
         }
@@ -492,6 +500,7 @@ public struct OpenAIResponseCreateRequest: Encodable, Sendable, Equatable {
         case input
         case instructions
         case previousResponseID = "previous_response_id"
+        case conversation
         case tools
         case toolChoice = "tool_choice"
         case text

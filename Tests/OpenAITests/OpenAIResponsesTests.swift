@@ -97,6 +97,7 @@ struct OpenAIResponsesTests {
             input: "Hello",
             instructions: "Be precise.",
             previousResponseID: "resp_prev",
+            conversation: "conv_123",
             maxOutputTokens: 128,
             parallelToolCalls: true,
             maxToolCalls: 2,
@@ -108,6 +109,7 @@ struct OpenAIResponsesTests {
         let object = try requestObject(from: transport)
         #expect(object["instructions"] as? String == "Be precise.")
         #expect(object["previous_response_id"] as? String == "resp_prev")
+        #expect(object["conversation"] as? String == "conv_123")
         #expect(object["max_output_tokens"] as? Int == 128)
         #expect(object["parallel_tool_calls"] as? Bool == true)
         #expect(object["max_tool_calls"] as? Int == 2)
@@ -373,6 +375,7 @@ struct OpenAIResponsesTests {
             model: "gpt-4.1-mini",
             input: "Hello",
             previousResponseID: "resp_prev",
+            conversation: "conv_123",
             tools: [.function(OpenAIResponseFunctionTool(
                 name: "lookup",
                 parameters: ["type": .string("object")]
@@ -384,6 +387,7 @@ struct OpenAIResponsesTests {
         #expect(object["model"] as? String == "gpt-4.1-mini")
         #expect(object["input"] as? String == "Hello")
         #expect(object["previous_response_id"] as? String == "resp_prev")
+        #expect(object["conversation"] as? String == "conv_123")
         #expect(object["stream"] as? Bool == true)
         #expect((object["tools"] as? [[String: Any]])?.first?["name"] as? String == "lookup")
         let text = try #require(object["text"] as? [String: Any])
