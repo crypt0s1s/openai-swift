@@ -31,7 +31,8 @@ extension OpenAIClient {
         path: String,
         headers: [String: String] = [:],
         body: Data? = nil,
-        contentType: String? = nil
+        contentType: String? = nil,
+        accept: String = "application/octet-stream"
     ) async throws -> OpenAIBinaryResponse {
         let response = try await send(
             method: method,
@@ -39,7 +40,7 @@ extension OpenAIClient {
             headers: headers,
             body: body,
             contentType: contentType,
-            accept: "application/octet-stream"
+            accept: accept
         )
 
         return OpenAIBinaryResponse(
