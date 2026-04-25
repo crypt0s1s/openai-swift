@@ -11,6 +11,10 @@ public struct OpenAIVectorStoresEndpoint: Sendable {
         OpenAIVectorStoreFilesEndpoint(client: client)
     }
 
+    public var fileBatches: OpenAIVectorStoreFileBatchesEndpoint {
+        OpenAIVectorStoreFileBatchesEndpoint(client: client)
+    }
+
     private let client: OpenAIClient
     private let betaHeaders = ["OpenAI-Beta": "assistants=v2"]
 
@@ -193,9 +197,95 @@ public struct OpenAIVectorStoreFilesEndpoint: Sendable {
     }
 }
 
+public struct OpenAIVectorStoreFileBatchesEndpoint: Sendable {
+    private let client: OpenAIClient
+    private let betaHeaders = ["OpenAI-Beta": "assistants=v2"]
+
+    internal init(client: OpenAIClient) {
+        self.client = client
+    }
+
+    public func create(
+        _ vectorStoreID: String,
+        _ request: OpenAIVectorStoreFileBatchCreateRequest
+    ) async throws -> OpenAIVectorStoreFileBatch {
+        guard !vectorStoreID.isEmpty else {
+            throw OpenAIVectorStoreError.missingVectorStoreID
+        }
+
+        let body = try JSONEncoder().encode(request)
+        let response = try await client.send(method: "POST", path: fileBatchesPath(vectorStoreID), headers: betaHeaders, body: body)
+        return try JSONDecoder().decode(OpenAIVectorStoreFileBatch.self, from: response.body)
+    }
+
+    public func new(
+        _ vectorStoreID: String,
+        _ request: OpenAIVectorStoreFileBatchCreateRequest
+    ) async throws -> OpenAIVectorStoreFileBatch {
+        try await create(vectorStoreID, request)
+    }
+
+    public func get(_ vectorStoreID: String, _ batchID: String) async throws -> OpenAIVectorStoreFileBatch {
+        try validateIDs(vectorStoreID: vectorStoreID, batchID: batchID)
+        let response = try await client.send(method: "GET", path: fileBatchPath(vectorStoreID, batchID), headers: betaHeaders)
+        return try JSONDecoder().decode(OpenAIVectorStoreFileBatch.self, from: response.body)
+    }
+
+    public func cancel(_ vectorStoreID: String, _ batchID: String) async throws -> OpenAIVectorStoreFileBatch {
+        try validateIDs(vectorStoreID: vectorStoreID, batchID: batchID)
+        let response = try await client.send(method: "POST", path: "\(fileBatchPath(vectorStoreID, batchID))/cancel", headers: betaHeaders)
+        return try JSONDecoder().decode(OpenAIVectorStoreFileBatch.self, from: response.body)
+    }
+
+    public func listFiles(
+        _ vectorStoreID: String,
+        _ batchID: String,
+        _ query: OpenAIVectorStoreFileListRequest = .init()
+    ) async throws -> OpenAICursorPage<OpenAIVectorStoreFile> {
+        try validateIDs(vectorStoreID: vectorStoreID, batchID: batchID)
+        let response = try await client.send(
+            method: "GET",
+            path: openAIPath("\(fileBatchPath(vectorStoreID, batchID))/files", queryItems: query.queryItems),
+            headers: betaHeaders
+        )
+        return try JSONDecoder().decode(OpenAICursorPage<OpenAIVectorStoreFile>.self, from: response.body)
+    }
+
+    public func listFilesAutoPaging(
+        _ vectorStoreID: String,
+        _ batchID: String,
+        _ query: OpenAIVectorStoreFileListRequest = .init()
+    ) -> OpenAICursorPageSequence<OpenAIVectorStoreFile> {
+        OpenAICursorPageSequence(initialCursor: query.after) { after in
+            var nextQuery = query
+            nextQuery.after = after
+            return try await listFiles(vectorStoreID, batchID, nextQuery)
+        }
+    }
+
+    private func fileBatchesPath(_ vectorStoreID: String) -> String {
+        "vector_stores/\(percentEncodedOpenAIPathSegment(vectorStoreID))/file_batches"
+    }
+
+    private func fileBatchPath(_ vectorStoreID: String, _ batchID: String) -> String {
+        "\(fileBatchesPath(vectorStoreID))/\(percentEncodedOpenAIPathSegment(batchID))"
+    }
+
+    private func validateIDs(vectorStoreID: String, batchID: String) throws {
+        guard !vectorStoreID.isEmpty else {
+            throw OpenAIVectorStoreError.missingVectorStoreID
+        }
+
+        guard !batchID.isEmpty else {
+            throw OpenAIVectorStoreError.missingBatchID
+        }
+    }
+}
+
 public enum OpenAIVectorStoreError: Error, Sendable, Equatable {
     case missingVectorStoreID
     case missingFileID
+    case missingBatchID
 }
 
 public struct OpenAIVectorStore: Decodable, Sendable, Equatable, OpenAIIdentifiablePageItem {
@@ -286,6 +376,40 @@ public struct OpenAIVectorStoreFileDeleted: Decodable, Sendable, Equatable {
 public struct OpenAIVectorStoreFileContent: Decodable, Sendable, Equatable {
     public let type: OpenAIVectorStoreFileContentType?
     public let text: String?
+}
+
+public struct OpenAIVectorStoreFileBatch: Decodable, Sendable, Equatable {
+    public let id: String
+    public let object: String?
+    public let createdAt: Int64?
+    public let fileCounts: OpenAIVectorStoreFileBatchFileCounts?
+    public let status: OpenAIVectorStoreFileBatchStatus?
+    public let vectorStoreID: String?
+
+    private enum CodingKeys: String, CodingKey {
+        case id
+        case object
+        case createdAt = "created_at"
+        case fileCounts = "file_counts"
+        case status
+        case vectorStoreID = "vector_store_id"
+    }
+}
+
+public struct OpenAIVectorStoreFileBatchFileCounts: Decodable, Sendable, Equatable {
+    public let cancelled: Int64?
+    public let completed: Int64?
+    public let failed: Int64?
+    public let inProgress: Int64?
+    public let total: Int64?
+
+    private enum CodingKeys: String, CodingKey {
+        case cancelled
+        case completed
+        case failed
+        case inProgress = "in_progress"
+        case total
+    }
 }
 
 public struct OpenAIVectorStoreSearchResult: Decodable, Sendable, Equatable {
@@ -496,6 +620,54 @@ public struct OpenAIVectorStoreFileCreateRequest: Encodable, Sendable, Equatable
     }
 }
 
+public struct OpenAIVectorStoreFileBatchCreateRequest: Encodable, Sendable, Equatable {
+    public let attributes: [String: OpenAIJSONValue]?
+    public let chunkingStrategy: OpenAIVectorStoreChunkingStrategyRequest?
+    public let fileIDs: [String]?
+    public let files: [OpenAIVectorStoreFileBatchCreateFile]?
+
+    public init(
+        attributes: [String: OpenAIJSONValue]? = nil,
+        chunkingStrategy: OpenAIVectorStoreChunkingStrategyRequest? = nil,
+        fileIDs: [String]? = nil,
+        files: [OpenAIVectorStoreFileBatchCreateFile]? = nil
+    ) {
+        self.attributes = attributes
+        self.chunkingStrategy = chunkingStrategy
+        self.fileIDs = fileIDs
+        self.files = files
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case attributes
+        case chunkingStrategy = "chunking_strategy"
+        case fileIDs = "file_ids"
+        case files
+    }
+}
+
+public struct OpenAIVectorStoreFileBatchCreateFile: Encodable, Sendable, Equatable {
+    public let fileID: String
+    public let attributes: [String: OpenAIJSONValue]?
+    public let chunkingStrategy: OpenAIVectorStoreChunkingStrategyRequest?
+
+    public init(
+        fileID: String,
+        attributes: [String: OpenAIJSONValue]? = nil,
+        chunkingStrategy: OpenAIVectorStoreChunkingStrategyRequest? = nil
+    ) {
+        self.fileID = fileID
+        self.attributes = attributes
+        self.chunkingStrategy = chunkingStrategy
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case fileID = "file_id"
+        case attributes
+        case chunkingStrategy = "chunking_strategy"
+    }
+}
+
 public struct OpenAIVectorStoreFileUpdateRequest: Encodable, Sendable, Equatable {
     public let attributes: [String: OpenAIJSONValue]?
 
@@ -503,6 +675,8 @@ public struct OpenAIVectorStoreFileUpdateRequest: Encodable, Sendable, Equatable
         self.attributes = attributes
     }
 }
+
+public typealias OpenAIVectorStoreFileBatchListFilesRequest = OpenAIVectorStoreFileListRequest
 
 public struct OpenAIVectorStoreFileListRequest: Sendable, Equatable {
     public var after: String?
@@ -623,6 +797,18 @@ public struct OpenAIVectorStoreStatus: RawRepresentable, Codable, Sendable, Equa
 }
 
 public struct OpenAIVectorStoreFileStatus: RawRepresentable, Codable, Sendable, Equatable, Hashable, ExpressibleByStringLiteral {
+    public let rawValue: String
+    public init(rawValue: String) { self.rawValue = rawValue }
+    public init(stringLiteral value: String) { rawValue = value }
+    public init(from decoder: any Decoder) throws { rawValue = try decoder.singleValueContainer().decode(String.self) }
+    public func encode(to encoder: any Encoder) throws { var container = encoder.singleValueContainer(); try container.encode(rawValue) }
+    public static let inProgress = Self(rawValue: "in_progress")
+    public static let completed = Self(rawValue: "completed")
+    public static let cancelled = Self(rawValue: "cancelled")
+    public static let failed = Self(rawValue: "failed")
+}
+
+public struct OpenAIVectorStoreFileBatchStatus: RawRepresentable, Codable, Sendable, Equatable, Hashable, ExpressibleByStringLiteral {
     public let rawValue: String
     public init(rawValue: String) { self.rawValue = rawValue }
     public init(stringLiteral value: String) { rawValue = value }

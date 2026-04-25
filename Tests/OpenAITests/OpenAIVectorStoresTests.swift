@@ -52,6 +52,140 @@ struct OpenAIVectorStoresTests {
     }
 
     @Test
+    func fileBatchesCreateAndNewUseExpectedPathMethodHeaderAndBody() async throws {
+        let transport = FakeOpenAITransport()
+        transport.enqueueResponse(vectorStoreFileBatchResponse(id: "vsfb_create"))
+        transport.enqueueResponse(vectorStoreFileBatchResponse(id: "vsfb_new"))
+        let client = OpenAIClient(apiKey: "key", transport: transport)
+        let request = OpenAIVectorStoreFileBatchCreateRequest(
+            attributes: ["topic": .string("docs"), "year": .integer(2026), "active": .bool(true)],
+            chunkingStrategy: .static(maxChunkSizeTokens: 800, chunkOverlapTokens: 120),
+            fileIDs: ["file_1", "file_2"],
+            files: [
+                .init(
+                    fileID: "file_3",
+                    attributes: ["section": .string("api"), "rank": .integer(1), "public": .bool(false)],
+                    chunkingStrategy: .auto
+                ),
+            ]
+        )
+
+        let created = try await client.vectorStores.fileBatches.create("vs_123", request)
+        let new = try await client.vectorStores.fileBatches.new("vs_123", request)
+
+        #expect(created.id == "vsfb_create")
+        #expect(new.id == "vsfb_new")
+        #expect(transport.requests.map { "\($0.method) \($0.url.absoluteString)" } == [
+            "POST https://api.openai.com/v1/vector_stores/vs_123/file_batches",
+            "POST https://api.openai.com/v1/vector_stores/vs_123/file_batches",
+        ])
+        #expect(transport.requests.allSatisfy { $0.headers["OpenAI-Beta"] == "assistants=v2" })
+
+        let body = try jsonObject(try #require(transport.requests.first?.body))
+        #expect(body["file_ids"] as? [String] == ["file_1", "file_2"])
+        #expect((body["attributes"] as? [String: Any])?["topic"] as? String == "docs")
+        #expect((body["attributes"] as? [String: Any])?["year"] as? Int == 2026)
+        #expect((body["attributes"] as? [String: Any])?["active"] as? Bool == true)
+        let chunking = try #require(body["chunking_strategy"] as? [String: Any])
+        #expect(chunking["type"] as? String == "static")
+        #expect((chunking["static"] as? [String: Any])?["max_chunk_size_tokens"] as? Int == 800)
+        #expect((chunking["static"] as? [String: Any])?["chunk_overlap_tokens"] as? Int == 120)
+        let file = try #require((body["files"] as? [[String: Any]])?.first)
+        #expect(file["file_id"] as? String == "file_3")
+        #expect((file["attributes"] as? [String: Any])?["section"] as? String == "api")
+        #expect((file["attributes"] as? [String: Any])?["rank"] as? Int == 1)
+        #expect((file["attributes"] as? [String: Any])?["public"] as? Bool == false)
+        #expect((file["chunking_strategy"] as? [String: Any])?["type"] as? String == "auto")
+    }
+
+    @Test
+    func fileBatchGetCancelAndListFilesUseExpectedMethodPathAndBetaHeader() async throws {
+        let transport = FakeOpenAITransport()
+        transport.enqueueResponse(vectorStoreFileBatchResponse())
+        transport.enqueueResponse(vectorStoreFileBatchResponse(status: "cancelled"))
+        transport.enqueueResponse(vectorStoreFileListResponse())
+        let client = OpenAIClient(apiKey: "key", transport: transport)
+
+        _ = try await client.vectorStores.fileBatches.get("vs_123", "vsfb_123")
+        _ = try await client.vectorStores.fileBatches.cancel("vs_123", "vsfb_123")
+        _ = try await client.vectorStores.fileBatches.listFiles("vs_123", "vsfb_123")
+
+        #expect(transport.requests.map { "\($0.method) \($0.url.absoluteString)" } == [
+            "GET https://api.openai.com/v1/vector_stores/vs_123/file_batches/vsfb_123",
+            "POST https://api.openai.com/v1/vector_stores/vs_123/file_batches/vsfb_123/cancel",
+            "GET https://api.openai.com/v1/vector_stores/vs_123/file_batches/vsfb_123/files",
+        ])
+        #expect(transport.requests.allSatisfy { $0.headers["OpenAI-Beta"] == "assistants=v2" })
+    }
+
+    @Test
+    func fileBatchIDsAreEscapedAsSinglePathSegments() async throws {
+        let transport = FakeOpenAITransport()
+        transport.enqueueResponse(vectorStoreFileBatchResponse(id: "batch/one?"))
+        let client = OpenAIClient(apiKey: "key", transport: transport)
+
+        _ = try await client.vectorStores.fileBatches.get("vs/one?", "batch/one?")
+
+        #expect(transport.requests.first?.url.absoluteString == "https://api.openai.com/v1/vector_stores/vs%2Fone%3F/file_batches/batch%2Fone%3F")
+    }
+
+    @Test
+    func emptyVectorStoreIDAndBatchIDFailBeforeTransport() async throws {
+        let transport = FakeOpenAITransport()
+        let client = OpenAIClient(apiKey: "key", transport: transport)
+
+        await expectVectorStoreError(.missingVectorStoreID) {
+            _ = try await client.vectorStores.fileBatches.create("", .init(fileIDs: ["file_123"]))
+        }
+        await expectVectorStoreError(.missingBatchID) {
+            _ = try await client.vectorStores.fileBatches.get("vs_123", "")
+        }
+        await expectVectorStoreError(.missingBatchID) {
+            _ = try await client.vectorStores.fileBatches.listFiles("vs_123", "")
+        }
+
+        #expect(transport.requests.isEmpty)
+    }
+
+    @Test
+    func fileBatchListFilesIncludesFilterAndCursorQueryIncludingZeroLimit() async throws {
+        let transport = FakeOpenAITransport()
+        transport.enqueueResponse(vectorStoreFileListResponse())
+        let client = OpenAIClient(apiKey: "key", transport: transport)
+
+        _ = try await client.vectorStores.fileBatches.listFiles(
+            "vs_123",
+            "vsfb_123",
+            .init(after: "after/id", before: "before?", limit: 0, filter: .failed, order: .desc)
+        )
+
+        #expect(transport.requests.first?.url.absoluteString == "https://api.openai.com/v1/vector_stores/vs_123/file_batches/vsfb_123/files?after=after%2Fid&before=before%3F&limit=0&order=desc&filter=failed")
+    }
+
+    @Test
+    func fileBatchListFilesAutoPagingPreservesOriginalQueryAndOnlyOverridesAfter() async throws {
+        let transport = FakeOpenAITransport()
+        transport.enqueueResponse(vectorStoreFileListResponse(id: "file_1", lastID: "file_1", hasMore: true))
+        transport.enqueueResponse(vectorStoreFileListResponse(id: "file_2", lastID: "file_2", hasMore: false))
+        let client = OpenAIClient(apiKey: "key", transport: transport)
+
+        var ids: [String] = []
+        for try await file in client.vectorStores.fileBatches.listFilesAutoPaging(
+            "vs_123",
+            "vsfb_123",
+            .init(after: "file_start", before: "file_end", limit: 2, filter: .completed, order: .asc)
+        ) {
+            ids.append(file.id)
+        }
+
+        #expect(ids == ["file_1", "file_2"])
+        #expect(transport.requests.map(\.url.absoluteString) == [
+            "https://api.openai.com/v1/vector_stores/vs_123/file_batches/vsfb_123/files?after=file_start&before=file_end&limit=2&order=asc&filter=completed",
+            "https://api.openai.com/v1/vector_stores/vs_123/file_batches/vsfb_123/files?after=file_1&before=file_end&limit=2&order=asc&filter=completed",
+        ])
+    }
+
+    @Test
     func everyStageAEndpointUsesExpectedMethodPathAndBetaHeader() async throws {
         let transport = FakeOpenAITransport()
         let client = OpenAIClient(apiKey: "key", transport: transport)
@@ -251,6 +385,18 @@ struct OpenAIVectorStoresTests {
         let content = try JSONDecoder().decode(OpenAIPage<OpenAIVectorStoreFileContent>.self, from: fileContentData())
         #expect(content.data.first == OpenAIVectorStoreFileContent(type: .text, text: "hello"))
 
+        let batch = try JSONDecoder().decode(OpenAIVectorStoreFileBatch.self, from: vectorStoreFileBatchData())
+        #expect(batch.id == "vsfb_123")
+        #expect(batch.object == "vector_store.files_batch")
+        #expect(batch.createdAt == 1_700_000_000)
+        #expect(batch.fileCounts?.cancelled == 1)
+        #expect(batch.fileCounts?.completed == 2)
+        #expect(batch.fileCounts?.failed == 3)
+        #expect(batch.fileCounts?.inProgress == 4)
+        #expect(batch.fileCounts?.total == 10)
+        #expect(batch.status == .inProgress)
+        #expect(batch.vectorStoreID == "vs_123")
+
         let deletedStore = try JSONDecoder().decode(OpenAIVectorStoreDeleted.self, from: Data(#"{"id":"vs_123","deleted":true,"object":"vector_store.deleted"}"#.utf8))
         let deletedFile = try JSONDecoder().decode(OpenAIVectorStoreFileDeleted.self, from: Data(#"{"id":"file_123","deleted":true,"object":"vector_store.file.deleted"}"#.utf8))
         #expect(deletedStore.deleted)
@@ -264,6 +410,7 @@ struct OpenAIVectorStoresTests {
 
         #expect(String(decoding: try encoder.encode(OpenAIVectorStoreStatus.inProgress), as: UTF8.self) == #""in_progress""#)
         #expect(String(decoding: try encoder.encode(OpenAIVectorStoreFileStatus.cancelled), as: UTF8.self) == #""cancelled""#)
+        #expect(String(decoding: try encoder.encode(OpenAIVectorStoreFileBatchStatus.completed), as: UTF8.self) == #""completed""#)
         #expect(String(decoding: try encoder.encode(OpenAIVectorStoreFileListFilter.failed), as: UTF8.self) == #""failed""#)
         #expect(String(decoding: try encoder.encode(OpenAIVectorStoreSearchComparisonFilterType.nin), as: UTF8.self) == #""nin""#)
         #expect(String(decoding: try encoder.encode(OpenAIVectorStoreSearchCompoundFilterType.or), as: UTF8.self) == #""or""#)
@@ -274,6 +421,7 @@ struct OpenAIVectorStoresTests {
 
         #expect(try decoder.decode(OpenAIVectorStoreStatus.self, from: Data(#""expired""#.utf8)) == .expired)
         #expect(try decoder.decode(OpenAIVectorStoreFileStatus.self, from: Data(#""failed""#.utf8)) == .failed)
+        #expect(try decoder.decode(OpenAIVectorStoreFileBatchStatus.self, from: Data(#""cancelled""#.utf8)) == .cancelled)
         #expect(try decoder.decode(OpenAIVectorStoreSearchComparisonFilterType.self, from: Data(#""lte""#.utf8)) == .lte)
         #expect(try decoder.decode(OpenAIVectorStoreSearchCompoundFilterType.self, from: Data(#""and""#.utf8)) == .and)
     }
@@ -286,10 +434,19 @@ struct OpenAIVectorStoresTests {
         assertSendable(OpenAIVectorStoreListRequest(after: "vs_1", before: "vs_2", limit: 0, order: .asc))
         assertSendable(OpenAIVectorStoreSearchRequest(query: .array(["a"]), filters: .comparison(.init(type: .in, key: "k", value: .array([.string("v")])))))
         assertSendable(OpenAIVectorStoreFileCreateRequest(fileID: "file_123", chunkingStrategy: .static(maxChunkSizeTokens: 800, chunkOverlapTokens: 120)))
+        assertSendable(OpenAIVectorStoreFileBatchCreateRequest(
+            attributes: ["flag": .bool(true)],
+            chunkingStrategy: .auto,
+            fileIDs: ["file_123"],
+            files: [.init(fileID: "file_456", attributes: ["score": .number(1.5)], chunkingStrategy: .static(maxChunkSizeTokens: 800, chunkOverlapTokens: 120))]
+        ))
         assertSendable(OpenAIVectorStoreFileUpdateRequest(attributes: ["k": .bool(true)]))
         assertSendable(OpenAIVectorStoreFileListRequest(filter: .inProgress))
+        assertSendable(OpenAIVectorStoreFileBatchStatus.failed)
         assertSendable(try JSONDecoder().decode(OpenAIVectorStore.self, from: vectorStoreData()))
         assertSendable(try JSONDecoder().decode(OpenAIVectorStoreFile.self, from: vectorStoreFileData()))
+        assertSendable(try JSONDecoder().decode(OpenAIVectorStoreFileBatch.self, from: vectorStoreFileBatchData()))
+        assertSendable(try #require(try JSONDecoder().decode(OpenAIVectorStoreFileBatch.self, from: vectorStoreFileBatchData()).fileCounts))
         assertSendable(try JSONDecoder().decode(OpenAIPage<OpenAIVectorStoreSearchResult>.self, from: searchData()))
     }
 
@@ -321,6 +478,10 @@ struct OpenAIVectorStoresTests {
 
     private func vectorStoreFileResponse(id: String = "file_123") -> OpenAIHTTPResponse {
         OpenAIHTTPResponse(statusCode: 200, headers: [:], body: Data(#"{"id":"\#(id)"}"#.utf8))
+    }
+
+    private func vectorStoreFileBatchResponse(id: String = "vsfb_123", status: String = "in_progress") -> OpenAIHTTPResponse {
+        OpenAIHTTPResponse(statusCode: 200, headers: [:], body: Data(#"{"id":"\#(id)","status":"\#(status)"}"#.utf8))
     }
 
     private func deletedVectorStoreResponse() -> OpenAIHTTPResponse {
@@ -383,6 +544,19 @@ struct OpenAIVectorStoresTests {
           "last_error": {"code":"server_error","message":"try again"},
           "attributes": {"year":2025},
           "chunking_strategy": {"type":"static","static":{"max_chunk_size_tokens":800,"chunk_overlap_tokens":120}}
+        }
+        """.utf8)
+    }
+
+    private func vectorStoreFileBatchData() -> Data {
+        Data("""
+        {
+          "id": "vsfb_123",
+          "object": "vector_store.files_batch",
+          "created_at": 1700000000,
+          "file_counts": {"cancelled":1,"completed":2,"failed":3,"in_progress":4,"total":10},
+          "status": "in_progress",
+          "vector_store_id": "vs_123"
         }
         """.utf8)
     }
