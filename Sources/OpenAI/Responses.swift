@@ -592,11 +592,135 @@ public enum OpenAIResponseInput: Encodable, Sendable, Equatable {
 
 public struct OpenAIResponseInputMessage: Encodable, Sendable, Equatable {
     public let role: String
-    public let content: String
+    public let content: OpenAIResponseInputMessageContent
 
     public init(role: String, content: String) {
         self.role = role
-        self.content = content
+        self.content = .text(content)
+    }
+
+    public init(role: String, content: [OpenAIResponseInputContent]) {
+        self.role = role
+        self.content = .content(content)
+    }
+}
+
+public enum OpenAIResponseInputMessageContent: Encodable, Sendable, Equatable {
+    case text(String)
+    case content([OpenAIResponseInputContent])
+
+    public func encode(to encoder: any Encoder) throws {
+        switch self {
+        case let .text(text):
+            var container = encoder.singleValueContainer()
+            try container.encode(text)
+        case let .content(content):
+            var container = encoder.singleValueContainer()
+            try container.encode(content)
+        }
+    }
+}
+
+public enum OpenAIResponseInputContent: Encodable, Sendable, Equatable {
+    case inputText(OpenAIResponseInputTextContent)
+    case inputImage(OpenAIResponseInputImageContent)
+    case inputFile(OpenAIResponseInputFileContent)
+
+    public static func inputText(_ text: String) -> Self {
+        .inputText(OpenAIResponseInputTextContent(text: text))
+    }
+
+    public func encode(to encoder: any Encoder) throws {
+        switch self {
+        case let .inputText(content):
+            try content.encode(to: encoder)
+        case let .inputImage(content):
+            try content.encode(to: encoder)
+        case let .inputFile(content):
+            try content.encode(to: encoder)
+        }
+    }
+}
+
+public struct OpenAIResponseInputTextContent: Encodable, Sendable, Equatable {
+    public let text: String
+
+    public init(text: String) {
+        self.text = text
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case type
+        case text
+    }
+
+    public func encode(to encoder: any Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode("input_text", forKey: .type)
+        try container.encode(text, forKey: .text)
+    }
+}
+
+public struct OpenAIResponseInputImageContent: Encodable, Sendable, Equatable {
+    public let imageURL: String?
+    public let fileID: String?
+    public let detail: String?
+
+    public init(imageURL: String? = nil, fileID: String? = nil, detail: String? = nil) {
+        self.imageURL = imageURL
+        self.fileID = fileID
+        self.detail = detail
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case type
+        case imageURL = "image_url"
+        case fileID = "file_id"
+        case detail
+    }
+
+    public func encode(to encoder: any Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode("input_image", forKey: .type)
+        try container.encodeIfPresent(imageURL, forKey: .imageURL)
+        try container.encodeIfPresent(fileID, forKey: .fileID)
+        try container.encodeIfPresent(detail, forKey: .detail)
+    }
+}
+
+public struct OpenAIResponseInputFileContent: Encodable, Sendable, Equatable {
+    public let fileID: String?
+    public let fileData: String?
+    public let fileURL: String?
+    public let filename: String?
+
+    public init(
+        fileID: String? = nil,
+        fileData: String? = nil,
+        fileURL: String? = nil,
+        filename: String? = nil
+    ) {
+        self.fileID = fileID
+        self.fileData = fileData
+        self.fileURL = fileURL
+        self.filename = filename
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case type
+        case fileID = "file_id"
+        case fileData = "file_data"
+        case fileURL = "file_url"
+        case filename
+    }
+
+    public func encode(to encoder: any Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode("input_file", forKey: .type)
+        try container.encodeIfPresent(fileID, forKey: .fileID)
+        try container.encodeIfPresent(fileData, forKey: .fileData)
+        try container.encodeIfPresent(fileURL, forKey: .fileURL)
+        try container.encodeIfPresent(filename, forKey: .filename)
     }
 }
 

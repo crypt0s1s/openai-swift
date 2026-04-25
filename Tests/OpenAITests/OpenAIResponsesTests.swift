@@ -982,6 +982,106 @@ struct OpenAIResponsesTests {
     }
 
     @Test
+    func responsesCreateEncodesContentListInputText() async throws {
+        let transport = FakeOpenAITransport()
+        transport.enqueueResponse(successResponse())
+        let client = OpenAIClient(apiKey: "key", transport: transport)
+
+        _ = try await client.responses.create(OpenAIResponseCreateRequest(
+            model: "gpt-4.1-mini",
+            input: [
+                OpenAIResponseInputMessage(role: "user", content: [
+                    .inputText("Describe this."),
+                ]),
+            ]
+        ))
+
+        let request = try #require(transport.requests.first)
+        let body = try #require(request.body)
+        let object = try JSONSerialization.jsonObject(with: body) as? [String: Any]
+        let input = try #require(object?["input"] as? [[String: Any]])
+        let content = try #require(input[0]["content"] as? [[String: Any]])
+        #expect(content.count == 1)
+        #expect(content[0]["type"] as? String == "input_text")
+        #expect(content[0]["text"] as? String == "Describe this.")
+    }
+
+    @Test
+    func responsesCreateEncodesMixedContentListInputInOrder() async throws {
+        let transport = FakeOpenAITransport()
+        transport.enqueueResponse(successResponse())
+        let client = OpenAIClient(apiKey: "key", transport: transport)
+
+        _ = try await client.responses.create(OpenAIResponseCreateRequest(
+            model: "gpt-4.1-mini",
+            input: [
+                OpenAIResponseInputMessage(role: "user", content: [
+                    .inputText("Use these."),
+                    .inputImage(OpenAIResponseInputImageContent(
+                        imageURL: "https://example.com/image.png",
+                        fileID: "file_image",
+                        detail: "high"
+                    )),
+                    .inputFile(OpenAIResponseInputFileContent(
+                        fileID: "file_doc",
+                        fileData: "data:application/pdf;base64,abc",
+                        fileURL: "https://example.com/file.pdf",
+                        filename: "file.pdf"
+                    )),
+                ]),
+            ]
+        ))
+
+        let request = try #require(transport.requests.first)
+        let body = try #require(request.body)
+        let object = try JSONSerialization.jsonObject(with: body) as? [String: Any]
+        let input = try #require(object?["input"] as? [[String: Any]])
+        let content = try #require(input[0]["content"] as? [[String: Any]])
+        #expect(content.count == 3)
+        #expect(content[0]["type"] as? String == "input_text")
+        #expect(content[0]["text"] as? String == "Use these.")
+        #expect(content[1]["type"] as? String == "input_image")
+        #expect(content[1]["image_url"] as? String == "https://example.com/image.png")
+        #expect(content[1]["file_id"] as? String == "file_image")
+        #expect(content[1]["detail"] as? String == "high")
+        #expect(content[2]["type"] as? String == "input_file")
+        #expect(content[2]["file_id"] as? String == "file_doc")
+        #expect(content[2]["file_data"] as? String == "data:application/pdf;base64,abc")
+        #expect(content[2]["file_url"] as? String == "https://example.com/file.pdf")
+        #expect(content[2]["filename"] as? String == "file.pdf")
+    }
+
+    @Test
+    func responsesCreateOmitsNilContentFields() async throws {
+        let transport = FakeOpenAITransport()
+        transport.enqueueResponse(successResponse())
+        let client = OpenAIClient(apiKey: "key", transport: transport)
+
+        _ = try await client.responses.create(OpenAIResponseCreateRequest(
+            model: "gpt-4.1-mini",
+            input: [
+                OpenAIResponseInputMessage(role: "user", content: [
+                    .inputImage(OpenAIResponseInputImageContent(imageURL: "https://example.com/image.png")),
+                    .inputFile(OpenAIResponseInputFileContent(fileID: "file_doc")),
+                ]),
+            ]
+        ))
+
+        let request = try #require(transport.requests.first)
+        let body = try #require(request.body)
+        let object = try JSONSerialization.jsonObject(with: body) as? [String: Any]
+        let input = try #require(object?["input"] as? [[String: Any]])
+        let content = try #require(input[0]["content"] as? [[String: Any]])
+        #expect(content[0]["image_url"] as? String == "https://example.com/image.png")
+        #expect(content[0]["file_id"] == nil)
+        #expect(content[0]["detail"] == nil)
+        #expect(content[1]["file_id"] as? String == "file_doc")
+        #expect(content[1]["file_data"] == nil)
+        #expect(content[1]["file_url"] == nil)
+        #expect(content[1]["filename"] == nil)
+    }
+
+    @Test
     func responsesCreateDecodesRealisticFixtureWithExtraFields() async throws {
         let transport = FakeOpenAITransport()
         transport.enqueueResponse(OpenAIHTTPResponse(
