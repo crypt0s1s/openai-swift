@@ -19,6 +19,10 @@ let package = Package(
             name: "OpenAITesting",
             targets: ["OpenAITesting"]
         ),
+        .executable(
+            name: "OpenAIResponseDemo",
+            targets: ["OpenAIResponseDemo"]
+        ),
     ],
     targets: [
         .target(
@@ -26,6 +30,10 @@ let package = Package(
         ),
         .target(
             name: "OpenAITesting",
+            dependencies: ["OpenAI"]
+        ),
+        .executableTarget(
+            name: "OpenAIResponseDemo",
             dependencies: ["OpenAI"]
         ),
         .testTarget(
