@@ -253,6 +253,40 @@ struct OpenAITests {
     }
 
     @Test
+    func testSSEParserDispatchesMultilineDataAndComments() throws {
+        var parser = OpenAISSEParser()
+
+        let chunks = try parser.append(Data(
+            ": ignored\nevent: response.output_text.delta\ndata: {\"type\":\"response.output_text.delta\",\ndata: \"delta\":\"Hi\"}\n\n"
+                .utf8
+        ))
+
+        #expect(chunks.count == 1)
+        #expect(chunks.first?.event == "response.output_text.delta")
+        #expect(String(decoding: chunks.first?.data ?? Data(), as: UTF8.self) == "{\"type\":\"response.output_text.delta\",\n\"delta\":\"Hi\"}")
+    }
+
+    @Test
+    func testSSEParserStripsOnlyOneOptionalSpaceAfterColon() throws {
+        var parser = OpenAISSEParser()
+
+        let chunks = try parser.append(Data("data:  leading\n\n".utf8))
+
+        #expect(String(decoding: chunks.first?.data ?? Data(), as: UTF8.self) == " leading")
+    }
+
+    @Test
+    func testSSEParserDispatchesFinalFrameAtEOF() throws {
+        var parser = OpenAISSEParser()
+
+        let chunks = try parser.append(Data("data: eof".utf8))
+        #expect(chunks.isEmpty)
+
+        let finalChunks = try parser.finish()
+        #expect(String(decoding: finalChunks.first?.data ?? Data(), as: UTF8.self) == "eof")
+    }
+
+    @Test
     func testLocalTransportConformanceSendsConfiguredResponse() async throws {
         let url = try #require(URL(string: "https://api.openai.com/v1/responses"))
         let configuredResponse = OpenAIHTTPResponse(
@@ -805,19 +839,76 @@ struct OpenAITests {
     }
 
     @Test
-    func testURLSessionTransportStreamThrowsStreamingUnsupportedWhenIterated() async throws {
+    func testURLSessionTransportStreamParsesSSEFrames() async throws {
         let url = try #require(URL(string: "https://example.test/v1/responses"))
-        let transport = URLSessionOpenAITransport()
-        let request = OpenAIHTTPRequest(method: "GET", url: url, headers: [:], body: nil)
+        let (transport, cleanup) = makeURLSessionTransport { _ in
+            let response = HTTPURLResponse(
+                url: url,
+                statusCode: 200,
+                httpVersion: nil,
+                headerFields: ["Content-Type": "text/event-stream"]
+            )!
+            return (
+                response,
+                Data("""
+event: response.output_text.delta
+data: {"type":"response.output_text.delta","delta":"Hi"}
 
-        do {
-            for try await _ in transport.stream(request) {}
-            Issue.record("Expected streaming unsupported")
-        } catch let error as OpenAITransportError {
-            #expect(error == .streamingUnsupported)
-        } catch {
-            Issue.record("Unexpected error: \(error)")
+data: [DONE]
+
+""".utf8)
+            )
         }
+        defer { cleanup() }
+        let request = OpenAIHTTPRequest(method: "POST", url: url, headers: ["Accept": "text/event-stream"], body: nil)
+
+        var chunks: [OpenAIStreamChunk] = []
+        for try await chunk in transport.stream(request) {
+            chunks.append(chunk)
+        }
+
+        #expect(chunks.count == 2)
+        #expect(chunks.first?.event == "response.output_text.delta")
+        #expect(String(decoding: chunks.first?.data ?? Data(), as: UTF8.self) == #"{"type":"response.output_text.delta","delta":"Hi"}"#)
+        #expect(String(decoding: chunks.last?.data ?? Data(), as: UTF8.self) == "[DONE]")
+    }
+
+    @Test
+    func testURLSessionBackedResponsesStreamingIgnoresFramesAfterDone() async throws {
+        let url = try #require(URL(string: "https://example.test/v1/responses"))
+        let (transport, cleanup) = makeURLSessionTransport { _ in
+            let response = HTTPURLResponse(
+                url: url,
+                statusCode: 200,
+                httpVersion: nil,
+                headerFields: ["Content-Type": "text/event-stream"]
+            )!
+            return (
+                response,
+                Data("""
+data: {"type":"response.output_text.delta","delta":"Hi"}
+
+data: [DONE]
+
+data: {"type":"response.output_text.delta","delta":"ignored"}
+
+""".utf8)
+            )
+        }
+        defer { cleanup() }
+        let client = OpenAIClient(
+            configuration: OpenAIConfiguration(apiKey: "key", baseURL: try #require(URL(string: "https://example.test/v1"))),
+            transport: transport
+        )
+
+        var events: [OpenAIResponseStreamEvent] = []
+        for try await event in client.responses.createStreaming(
+            OpenAIResponseCreateRequest(model: "gpt-4.1-mini", input: "Hello")
+        ) {
+            events.append(event)
+        }
+
+        #expect(events.map(\.delta) == ["Hi"])
     }
 
     @Test

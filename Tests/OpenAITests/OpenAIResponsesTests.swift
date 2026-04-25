@@ -44,6 +44,167 @@ struct OpenAIResponsesTests {
     }
 
     @Test
+    func responsesCreateStreamingSendsStreamTrueAndEventStreamHeaders() async throws {
+        let transport = FakeOpenAITransport()
+        transport.enqueueStream(chunks: [
+            OpenAIStreamChunk(data: Data(#"{"type":"response.completed","response":{"id":"resp_123"}}"#.utf8)),
+        ])
+        let client = OpenAIClient(
+            configuration: OpenAIConfiguration(apiKey: "key", requestTimeout: 10),
+            transport: transport
+        )
+
+        let events = try await collect(client.responses.createStreaming(
+            OpenAIResponseCreateRequest(model: "gpt-4.1-mini", input: "Hello")
+        ))
+
+        #expect(events.count == 1)
+        let request = try #require(transport.requests.first)
+        let body = try #require(request.body)
+        let object = try JSONSerialization.jsonObject(with: body) as? [String: Any]
+        #expect(object?["model"] as? String == "gpt-4.1-mini")
+        #expect(object?["input"] as? String == "Hello")
+        #expect(object?["stream"] as? Bool == true)
+        #expect(request.headers["Accept"] == "text/event-stream")
+        #expect(request.headers["Content-Type"] == "application/json")
+        #expect(request.headers["X-Stainless-Retry-Count"] == "0")
+        #expect(request.headers["X-Stainless-Timeout"] == "10")
+        #expect(request.timeout == 10)
+    }
+
+    @Test
+    func responsesCreateNonStreamingBodyStillOmitsStream() async throws {
+        let transport = FakeOpenAITransport()
+        transport.enqueueResponse(successResponse())
+        let client = OpenAIClient(apiKey: "key", transport: transport)
+
+        _ = try await client.responses.create(OpenAIResponseCreateRequest(model: "gpt-4.1-mini", input: "Hello"))
+
+        let request = try #require(transport.requests.first)
+        let body = try #require(request.body)
+        let object = try JSONSerialization.jsonObject(with: body) as? [String: Any]
+        #expect(object?["stream"] == nil)
+    }
+
+    @Test
+    func responsesCreateStreamingDecodesFakeTransportChunksAndSkipsDone() async throws {
+        let transport = FakeOpenAITransport()
+        transport.enqueueStream(chunks: [
+            OpenAIStreamChunk(data: Data(#"{"type":"response.output_text.delta","delta":"Hel","sequence_number":1}"#.utf8)),
+            OpenAIStreamChunk(data: Data("[DONE]".utf8)),
+            OpenAIStreamChunk(data: Data(#"{"type":"response.output_text.delta","delta":"ignored"}"#.utf8)),
+        ])
+        let client = OpenAIClient(apiKey: "key", transport: transport)
+
+        let events = try await collect(client.responses.createStreaming(
+            OpenAIResponseCreateRequest(model: "gpt-4.1-mini", input: "Hello")
+        ))
+
+        #expect(events.map(\.delta) == ["Hel"])
+        #expect(events.first?.sequenceNumber == 1)
+        #expect(events.first?.rawJSON == Data(#"{"type":"response.output_text.delta","delta":"Hel","sequence_number":1}"#.utf8))
+    }
+
+    @Test
+    func responseStreamEventDecodedDirectlyHasNoRawJSON() throws {
+        let event = try JSONDecoder().decode(
+            OpenAIResponseStreamEvent.self,
+            from: Data(#"{"type":"response.output_text.delta","delta":"Hel","sequence_number":1}"#.utf8)
+        )
+
+        #expect(event.type == "response.output_text.delta")
+        #expect(event.delta == "Hel")
+        #expect(event.rawJSON == nil)
+    }
+
+    @Test
+    func responsesCreateStreamingThrowsPublicStreamErrorForErrorEvent() async throws {
+        let transport = FakeOpenAITransport()
+        transport.enqueueStream(chunks: [
+            OpenAIStreamChunk(data: Data(#"{"type":"error","error":{"message":"bad stream","type":"server_error","param":null,"code":"x"}}"#.utf8)),
+        ])
+        let client = OpenAIClient(apiKey: "key", transport: transport)
+
+        do {
+            _ = try await collect(client.responses.createStreaming(
+                OpenAIResponseCreateRequest(model: "gpt-4.1-mini", input: "Hello")
+            ))
+            Issue.record("Expected stream error")
+        } catch let error as OpenAIResponseStreamError {
+            #expect(error.event.type == "error")
+            #expect(error.error?.message == "bad stream")
+            #expect(error.message == "bad stream")
+        } catch {
+            Issue.record("Unexpected error: \(error)")
+        }
+    }
+
+    @Test
+    func responsesCreateStreamingThrowsPublicStreamErrorForTopLevelErrorPayload() async throws {
+        let transport = FakeOpenAITransport()
+        transport.enqueueStream(chunks: [
+            OpenAIStreamChunk(data: Data(#"{"error":{"message":"bad top","type":"server_error","param":null,"code":null}}"#.utf8)),
+        ])
+        let client = OpenAIClient(apiKey: "key", transport: transport)
+
+        do {
+            _ = try await collect(client.responses.createStreaming(
+                OpenAIResponseCreateRequest(model: "gpt-4.1-mini", input: "Hello")
+            ))
+            Issue.record("Expected stream error")
+        } catch let error as OpenAIResponseStreamError {
+            #expect(error.event.type == "error")
+            #expect(error.error?.message == "bad top")
+        } catch {
+            Issue.record("Unexpected error: \(error)")
+        }
+    }
+
+    @Test
+    func responsesCreateStreamingThrowsMalformedJSON() async throws {
+        let transport = FakeOpenAITransport()
+        transport.enqueueStream(chunks: [
+            OpenAIStreamChunk(data: Data("{".utf8)),
+        ])
+        let client = OpenAIClient(apiKey: "key", transport: transport)
+
+        do {
+            _ = try await collect(client.responses.createStreaming(
+                OpenAIResponseCreateRequest(model: "gpt-4.1-mini", input: "Hello")
+            ))
+            Issue.record("Expected decoding error")
+        } catch is DecodingError {
+        } catch {
+            Issue.record("Unexpected error: \(error)")
+        }
+    }
+
+    @Test
+    func responsesCreateStreamingPropagatesStreamingStatusError() async throws {
+        let response = OpenAIHTTPResponse(
+            statusCode: 429,
+            headers: ["X-Request-ID": "req_stream"],
+            body: Data(#"{"error":{"message":"rate limited","type":"rate_limit_error","param":null,"code":null}}"#.utf8)
+        )
+        let transport = FakeOpenAITransport()
+        transport.enqueueStreamError(OpenAIAPIStatusError.make(from: response))
+        let client = OpenAIClient(apiKey: "key", transport: transport)
+
+        do {
+            _ = try await collect(client.responses.createStreaming(
+                OpenAIResponseCreateRequest(model: "gpt-4.1-mini", input: "Hello")
+            ))
+            Issue.record("Expected status error")
+        } catch let error as OpenAIAPIStatusError {
+            #expect(error.statusCode == 429)
+            #expect(error.requestID == "req_stream")
+            #expect(error.error?.message == "rate limited")
+        } catch {
+            Issue.record("Unexpected error: \(error)")
+        }
+    }
+
+    @Test
     func responsesCreateEncodesMessageArrayInput() async throws {
         let transport = FakeOpenAITransport()
         transport.enqueueResponse(successResponse())
@@ -287,6 +448,16 @@ struct OpenAIResponsesTests {
 
     private func assertSendable<T: Sendable>(_ value: T) {
         _ = value
+    }
+
+    private func collect(
+        _ stream: AsyncThrowingStream<OpenAIResponseStreamEvent, Error>
+    ) async throws -> [OpenAIResponseStreamEvent] {
+        var events: [OpenAIResponseStreamEvent] = []
+        for try await event in stream {
+            events.append(event)
+        }
+        return events
     }
 
     private func successResponse() -> OpenAIHTTPResponse {

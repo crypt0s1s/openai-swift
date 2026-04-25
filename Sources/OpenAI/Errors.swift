@@ -6,7 +6,7 @@ public enum OpenAITransportError: Error, Sendable, Equatable {
     case streamingUnsupported
 }
 
-public struct OpenAIError: Error, Sendable, Equatable {
+public struct OpenAIError: Error, Decodable, Sendable, Equatable {
     public let message: String
     public let type: String?
     public let param: String?

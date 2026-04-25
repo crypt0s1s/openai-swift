@@ -83,6 +83,48 @@ public struct OpenAIClient: Sendable {
         }
     }
 
+    internal func stream(
+        method: String,
+        path: String,
+        headers: [String: String] = [:],
+        body: Data? = nil
+    ) -> AsyncThrowingStream<OpenAIStreamChunk, Error> {
+        AsyncThrowingStream { continuation in
+            guard !configuration.apiKey.isEmpty else {
+                continuation.finish(throwing: OpenAIClientError.missingAPIKey)
+                return
+            }
+
+            let request = OpenAIHTTPRequest(
+                method: method,
+                url: makeURL(path: path),
+                headers: makeHeaders(
+                    callerHeaders: headers,
+                    body: body,
+                    attempt: 0,
+                    accept: "text/event-stream"
+                ),
+                body: body,
+                timeout: requestTimeout
+            )
+
+            let task = Task {
+                do {
+                    for try await chunk in transport.stream(request) {
+                        continuation.yield(chunk)
+                    }
+                    continuation.finish()
+                } catch {
+                    continuation.finish(throwing: error)
+                }
+            }
+
+            continuation.onTermination = { _ in
+                task.cancel()
+            }
+        }
+    }
+
     private func makeURL(path: String) -> URL {
         guard var components = URLComponents(url: configuration.baseURL, resolvingAgainstBaseURL: false)
         else {
@@ -143,7 +185,8 @@ public struct OpenAIClient: Sendable {
     private func makeHeaders(
         callerHeaders: [String: String],
         body: Data?,
-        attempt: Int
+        attempt: Int,
+        accept: String = "application/json"
     ) -> [String: String] {
         let managedHeaders = [
             "authorization",
@@ -166,7 +209,7 @@ public struct OpenAIClient: Sendable {
         }
 
         headers["Authorization"] = "Bearer \(configuration.apiKey)"
-        headers["Accept"] = "application/json"
+        headers["Accept"] = accept
         headers["User-Agent"] = "OpenAI/Swift 0.1.0"
         headers["X-Stainless-Lang"] = "swift"
         headers["X-Stainless-Package-Version"] = "0.1.0"

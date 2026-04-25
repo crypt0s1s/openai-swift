@@ -64,9 +64,11 @@ private func isRequestIDHeaderName(_ name: String) -> Bool {
 }
 
 public struct OpenAIStreamChunk: Sendable, Equatable {
+    public let event: String?
     public let data: Data
 
-    public init(data: Data) {
+    public init(event: String? = nil, data: Data) {
+        self.event = event
         self.data = data
     }
 }
