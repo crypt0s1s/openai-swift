@@ -5,12 +5,20 @@ public struct OpenAIHTTPRequest: Sendable, Equatable {
     public let url: URL
     public let headers: [String: String]
     public let body: Data?
+    public let timeout: TimeInterval?
 
-    public init(method: String, url: URL, headers: [String: String], body: Data?) {
+    public init(
+        method: String,
+        url: URL,
+        headers: [String: String],
+        body: Data?,
+        timeout: TimeInterval? = nil
+    ) {
         self.method = method
         self.url = url
         self.headers = headers
         self.body = body
+        self.timeout = timeout
     }
 }
 

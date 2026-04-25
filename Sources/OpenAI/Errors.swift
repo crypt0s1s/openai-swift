@@ -2,6 +2,7 @@ import Foundation
 
 public enum OpenAITransportError: Error, Sendable, Equatable {
     case invalidResponse
+    case requestTimedOut
     case streamingUnsupported
 }
 

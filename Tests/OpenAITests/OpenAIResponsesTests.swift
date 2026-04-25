@@ -258,14 +258,13 @@ struct OpenAIResponsesTests {
     @Test
     func responsesCreatePropagatesTransportErrors() async throws {
         let transport = FakeOpenAITransport()
-        transport.enqueueError(OpenAITransportError.invalidResponse)
+        transport.enqueueError(CancellationError())
         let client = OpenAIClient(apiKey: "key", transport: transport)
 
         do {
             _ = try await client.responses.create(OpenAIResponseCreateRequest(model: "gpt-4.1-mini", input: "Hello"))
             Issue.record("Expected transport error")
-        } catch let error as OpenAITransportError {
-            #expect(error == .invalidResponse)
+        } catch is CancellationError {
         } catch {
             Issue.record("Unexpected error: \(error)")
         }

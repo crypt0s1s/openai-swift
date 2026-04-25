@@ -9,7 +9,7 @@ public struct OpenAIClient: Sendable {
         baseURL: URL = OpenAIConfiguration.defaultBaseURL,
         organization: String? = nil,
         project: String? = nil,
-        transport: any OpenAITransport
+        transport: any OpenAITransport = URLSessionOpenAITransport()
     ) {
         self.init(
             configuration: OpenAIConfiguration(
@@ -22,7 +22,10 @@ public struct OpenAIClient: Sendable {
         )
     }
 
-    public init(configuration: OpenAIConfiguration, transport: any OpenAITransport) {
+    public init(
+        configuration: OpenAIConfiguration,
+        transport: any OpenAITransport = URLSessionOpenAITransport()
+    ) {
         self.configuration = configuration
         self.transport = transport
     }
@@ -41,30 +44,58 @@ public struct OpenAIClient: Sendable {
             throw OpenAIClientError.missingAPIKey
         }
 
-        let request = OpenAIHTTPRequest(
-            method: method,
-            url: makeURL(path: path),
-            headers: makeHeaders(callerHeaders: headers, body: body),
-            body: body
-        )
-        let response = try await transport.send(request)
+        let url = makeURL(path: path)
+        var attempt = 0
 
-        guard 200..<300 ~= response.statusCode else {
-            throw OpenAIAPIStatusError.make(from: response)
+        while true {
+            let request = OpenAIHTTPRequest(
+                method: method,
+                url: url,
+                headers: makeHeaders(callerHeaders: headers, body: body, attempt: attempt),
+                body: body,
+                timeout: requestTimeout
+            )
+
+            let response: OpenAIHTTPResponse
+            do {
+                response = try await transport.send(request)
+            } catch {
+                guard attempt < configuration.maxRetries, shouldRetry(error: error) else {
+                    throw error
+                }
+
+                try await sleepBeforeRetry(attempt: attempt, response: nil)
+                attempt += 1
+                continue
+            }
+
+            guard 200..<300 ~= response.statusCode else {
+                guard attempt < configuration.maxRetries, shouldRetry(response: response) else {
+                    throw OpenAIAPIStatusError.make(from: response)
+                }
+
+                try await sleepBeforeRetry(attempt: attempt, response: response)
+                attempt += 1
+                continue
+            }
+
+            return response
         }
-
-        return response
     }
 
     private func makeURL(path: String) -> URL {
-        guard var components = URLComponents(url: configuration.baseURL, resolvingAgainstBaseURL: false) else {
+        guard var components = URLComponents(url: configuration.baseURL, resolvingAgainstBaseURL: false)
+        else {
             return configuration.baseURL
         }
 
         let basePath = components.percentEncodedPath
         let pathAndQuery = splitPathAndQuery(path)
         components.percentEncodedPath = join(basePath: basePath, requestPath: pathAndQuery.path)
-        components.percentEncodedQuery = join(baseQuery: components.percentEncodedQuery, requestQuery: pathAndQuery.query)
+        components.percentEncodedQuery = join(
+            baseQuery: components.percentEncodedQuery,
+            requestQuery: pathAndQuery.query
+        )
         components.fragment = nil
         components.percentEncodedFragment = nil
 
@@ -98,24 +129,37 @@ public struct OpenAIClient: Sendable {
 
     private func join(baseQuery: String?, requestQuery: String?) -> String? {
         switch (baseQuery, requestQuery) {
-        case let (base?, request?) where !base.isEmpty && !request.isEmpty:
+        case (let base?, let request?) where !base.isEmpty && !request.isEmpty:
             return base + "&" + request
-        case let (base?, _) where !base.isEmpty:
+        case (let base?, _) where !base.isEmpty:
             return base
-        case let (_, request?) where !request.isEmpty:
+        case (_, let request?) where !request.isEmpty:
             return request
         default:
             return nil
         }
     }
 
-    private func makeHeaders(callerHeaders: [String: String], body: Data?) -> [String: String] {
+    private func makeHeaders(
+        callerHeaders: [String: String],
+        body: Data?,
+        attempt: Int
+    ) -> [String: String] {
         let managedHeaders = [
             "authorization",
             "openai-organization",
             "openai-project",
             "accept",
             "content-type",
+            "user-agent",
+            "x-stainless-lang",
+            "x-stainless-package-version",
+            "x-stainless-os",
+            "x-stainless-arch",
+            "x-stainless-runtime",
+            "x-stainless-runtime-version",
+            "x-stainless-retry-count",
+            "x-stainless-timeout",
         ]
         var headers = callerHeaders.filter { name, _ in
             !managedHeaders.contains(asciiLowercase(name))
@@ -123,6 +167,14 @@ public struct OpenAIClient: Sendable {
 
         headers["Authorization"] = "Bearer \(configuration.apiKey)"
         headers["Accept"] = "application/json"
+        headers["User-Agent"] = "OpenAI/Swift 0.1.0"
+        headers["X-Stainless-Lang"] = "swift"
+        headers["X-Stainless-Package-Version"] = "0.1.0"
+        headers["X-Stainless-OS"] = Self.stainlessOS
+        headers["X-Stainless-Arch"] = Self.stainlessArch
+        headers["X-Stainless-Runtime"] = "swift"
+        headers["X-Stainless-Runtime-Version"] = Self.stainlessRuntimeVersion
+        headers["X-Stainless-Retry-Count"] = String(attempt)
 
         if let organization = configuration.organization {
             headers["OpenAI-Organization"] = organization
@@ -136,16 +188,153 @@ public struct OpenAIClient: Sendable {
             headers["Content-Type"] = "application/json"
         }
 
+        if let requestTimeout = configuration.requestTimeout, requestTimeout > 0 {
+            headers["X-Stainless-Timeout"] = String(Int(requestTimeout))
+        }
+
         return headers
     }
 
-    private func asciiLowercase(_ string: String) -> String {
-        String(string.utf8.map { byte in
-            if byte >= 65 && byte <= 90 {
-                return Character(UnicodeScalar(byte + 32))
+    private func shouldRetry(error: Error) -> Bool {
+        if error is CancellationError {
+            return false
+        }
+
+        if let transportError = error as? OpenAITransportError, transportError == .requestTimedOut {
+            return false
+        }
+
+        if let urlError = error as? URLError {
+            return urlError.code != .cancelled && urlError.code != .timedOut
+        }
+
+        return true
+    }
+
+    private func shouldRetry(response: OpenAIHTTPResponse) -> Bool {
+        if let shouldRetry = headerValue("x-should-retry", in: response.headers) {
+            return shouldRetry == "true"
+        }
+
+        return response.statusCode == 408 || response.statusCode == 409 || response.statusCode == 429
+            || response.statusCode >= 500
+    }
+
+    private func sleepBeforeRetry(attempt: Int, response: OpenAIHTTPResponse?) async throws {
+        let delay = retryDelay(from: response) ?? fallbackRetryDelay(attempt: attempt)
+        guard delay > 0 else {
+            return
+        }
+
+        try await Task.sleep(nanoseconds: UInt64(delay * 1_000_000_000))
+    }
+
+    private func retryDelay(from response: OpenAIHTTPResponse?) -> TimeInterval? {
+        guard let response else {
+            return nil
+        }
+
+        if let retryAfterMS = headerValue("retry-after-ms", in: response.headers),
+            let milliseconds = TimeInterval(retryAfterMS)
+        {
+            return max(0, milliseconds / 1_000)
+        }
+
+        if let retryAfter = headerValue("retry-after", in: response.headers) {
+            if let seconds = TimeInterval(retryAfter) {
+                return max(0, seconds)
             }
 
-            return Character(UnicodeScalar(byte))
-        })
+            if let date = Self.makeHTTPDateFormatter().date(from: retryAfter) {
+                return max(0, date.timeIntervalSinceNow)
+            }
+        }
+
+        return nil
+    }
+
+    private func fallbackRetryDelay(attempt: Int) -> TimeInterval {
+        let baseDelay = min(8, 0.5 * pow(2, Double(attempt)))
+        let jitter = Double.random(in: 0...(baseDelay * 0.25))
+        return baseDelay - jitter
+    }
+
+    private static var stainlessOS: String {
+        #if os(macOS)
+            "MacOS"
+        #elseif os(iOS)
+            "iOS"
+        #elseif os(tvOS)
+            "tvOS"
+        #elseif os(watchOS)
+            "watchOS"
+        #elseif os(Linux)
+            "Linux"
+        #elseif os(Windows)
+            "Windows"
+        #else
+            "Other:Unknown"
+        #endif
+    }
+
+    private static var stainlessArch: String {
+        #if arch(arm64)
+            "arm64"
+        #elseif arch(x86_64)
+            "x64"
+        #elseif arch(arm)
+            "arm"
+        #elseif arch(i386)
+            "x32"
+        #else
+            "other:unknown"
+        #endif
+    }
+
+    private static var stainlessRuntimeVersion: String {
+        #if compiler(>=6.0)
+            "6.0"
+        #elseif compiler(>=5.10)
+            "5.10"
+        #elseif compiler(>=5.9)
+            "5.9"
+        #else
+            "unknown"
+        #endif
+    }
+
+    private func headerValue(_ header: String, in headers: [String: String]) -> String? {
+        for (name, value) in headers where asciiLowercase(name) == header {
+            return value
+        }
+
+        return nil
+    }
+
+    private var requestTimeout: TimeInterval? {
+        guard let timeout = configuration.requestTimeout, timeout > 0 else {
+            return nil
+        }
+
+        return timeout
+    }
+
+    private static func makeHTTPDateFormatter() -> DateFormatter {
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.timeZone = TimeZone(secondsFromGMT: 0)
+        formatter.dateFormat = "EEE, dd MMM yyyy HH:mm:ss 'GMT'"
+        return formatter
+    }
+
+    private func asciiLowercase(_ string: String) -> String {
+        String(
+            string.utf8.map { byte in
+                if byte >= 65 && byte <= 90 {
+                    return Character(UnicodeScalar(byte + 32))
+                }
+
+                return Character(UnicodeScalar(byte))
+            })
     }
 }

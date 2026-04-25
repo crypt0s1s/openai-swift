@@ -768,6 +768,43 @@ struct OpenAITests {
     }
 
     @Test
+    func testURLSessionTransportAppliesRequestTimeout() async throws {
+        let url = try #require(URL(string: "https://example.test/v1/models"))
+        let (transport, cleanup) = makeURLSessionTransport { request in
+            #expect(request.timeoutInterval == 0.25)
+            return (
+                HTTPURLResponse(url: url, statusCode: 200, httpVersion: nil, headerFields: nil)!,
+                Data()
+            )
+        }
+        defer { cleanup() }
+        let request = OpenAIHTTPRequest(method: "GET", url: url, headers: [:], body: nil, timeout: 0.25)
+
+        let response = try await transport.send(request)
+
+        #expect(response.statusCode == 200)
+    }
+
+    @Test
+    func testURLSessionTransportMapsTimedOutURLError() async throws {
+        let url = try #require(URL(string: "https://example.test/v1/models"))
+        let (transport, cleanup) = makeURLSessionTransport { _ in
+            throw URLError(.timedOut)
+        }
+        defer { cleanup() }
+        let request = OpenAIHTTPRequest(method: "GET", url: url, headers: [:], body: nil, timeout: 0.25)
+
+        do {
+            _ = try await transport.send(request)
+            Issue.record("Expected timed out error")
+        } catch let error as OpenAITransportError {
+            #expect(error == .requestTimedOut)
+        } catch {
+            Issue.record("Unexpected error: \(error)")
+        }
+    }
+
+    @Test
     func testURLSessionTransportStreamThrowsStreamingUnsupportedWhenIterated() async throws {
         let url = try #require(URL(string: "https://example.test/v1/responses"))
         let transport = URLSessionOpenAITransport()

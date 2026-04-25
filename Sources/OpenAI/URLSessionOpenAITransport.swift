@@ -14,12 +14,21 @@ public final class URLSessionOpenAITransport: OpenAITransport, @unchecked Sendab
         var urlRequest = URLRequest(url: request.url)
         urlRequest.httpMethod = request.method
         urlRequest.httpBody = request.body
+        if let timeout = request.timeout, timeout > 0 {
+            urlRequest.timeoutInterval = timeout
+        }
 
         for (name, value) in request.headers {
             urlRequest.setValue(value, forHTTPHeaderField: name)
         }
 
-        let (body, urlResponse) = try await session.data(for: urlRequest)
+        let body: Data
+        let urlResponse: URLResponse
+        do {
+            (body, urlResponse) = try await session.data(for: urlRequest)
+        } catch let error as URLError where error.code == .timedOut {
+            throw OpenAITransportError.requestTimedOut
+        }
 
         guard let httpResponse = urlResponse as? HTTPURLResponse else {
             throw OpenAITransportError.invalidResponse
