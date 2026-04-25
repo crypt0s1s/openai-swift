@@ -87,6 +87,178 @@ struct OpenAIResponsesTests {
     }
 
     @Test
+    func responsesCreateEncodesOptionalAgentsFields() async throws {
+        let transport = FakeOpenAITransport()
+        transport.enqueueResponse(successResponse())
+        let client = OpenAIClient(apiKey: "key", transport: transport)
+
+        _ = try await client.responses.create(OpenAIResponseCreateRequest(
+            model: "gpt-4.1-mini",
+            input: "Hello",
+            instructions: "Be precise.",
+            previousResponseID: "resp_prev",
+            maxOutputTokens: 128,
+            parallelToolCalls: true,
+            maxToolCalls: 2,
+            temperature: 0.25,
+            topP: 0.9,
+            store: false
+        ))
+
+        let object = try requestObject(from: transport)
+        #expect(object["instructions"] as? String == "Be precise.")
+        #expect(object["previous_response_id"] as? String == "resp_prev")
+        #expect(object["max_output_tokens"] as? Int == 128)
+        #expect(object["parallel_tool_calls"] as? Bool == true)
+        #expect(object["max_tool_calls"] as? Int == 2)
+        #expect(object["temperature"] as? Double == 0.25)
+        #expect(object["top_p"] as? Double == 0.9)
+        #expect(object["store"] as? Bool == false)
+        #expect(object["tools"] == nil)
+    }
+
+    @Test
+    func functionToolSchemaEncodesWithIntegerFidelity() async throws {
+        let transport = FakeOpenAITransport()
+        transport.enqueueResponse(successResponse())
+        let client = OpenAIClient(apiKey: "key", transport: transport)
+
+        let schema: OpenAIJSONSchema = [
+            "type": .string("object"),
+            "properties": .object([
+                "count": .object([
+                    "type": .string("integer"),
+                    "minimum": .integer(1),
+                    "multipleOf": .number(0.5),
+                ]),
+            ]),
+            "required": .array([.string("count")]),
+            "additionalProperties": .bool(false),
+        ]
+        _ = try await client.responses.create(OpenAIResponseCreateRequest(
+            model: "gpt-4.1-mini",
+            input: "Hello",
+            tools: [.function(OpenAIResponseFunctionTool(
+                name: "count_items",
+                parameters: schema,
+                description: "Count items."
+            ))]
+        ))
+
+        let object = try requestObject(from: transport)
+        let tools = try #require(object["tools"] as? [[String: Any]])
+        let tool = try #require(tools.first)
+        #expect(tool["type"] as? String == "function")
+        #expect(tool["name"] as? String == "count_items")
+        #expect(tool["description"] as? String == "Count items.")
+        #expect(tool["strict"] as? Bool == true)
+        let parameters = try #require(tool["parameters"] as? [String: Any])
+        let properties = try #require(parameters["properties"] as? [String: Any])
+        let count = try #require(properties["count"] as? [String: Any])
+        #expect(count["minimum"] as? Int == 1)
+        #expect(count["multipleOf"] as? Double == 0.5)
+    }
+
+    @Test
+    func toolChoiceEncodesScalarAndFunctionForms() throws {
+        #expect(try encodedJSONObject(["tool_choice": OpenAIResponseToolChoice.auto])["tool_choice"] as? String == "auto")
+        #expect(try encodedJSONObject(["tool_choice": OpenAIResponseToolChoice.none])["tool_choice"] as? String == "none")
+        #expect(try encodedJSONObject(["tool_choice": OpenAIResponseToolChoice.required])["tool_choice"] as? String == "required")
+
+        let object = try encodedJSONObject(["tool_choice": OpenAIResponseToolChoice.function(name: "lookup")])
+        let choice = try #require(object["tool_choice"] as? [String: Any])
+        #expect(choice["type"] as? String == "function")
+        #expect(choice["name"] as? String == "lookup")
+        #expect(choice["function"] == nil)
+    }
+
+    @Test
+    func structuredOutputJSONSchemaEncodesDescriptionAndStrict() async throws {
+        let transport = FakeOpenAITransport()
+        transport.enqueueResponse(successResponse())
+        let client = OpenAIClient(apiKey: "key", transport: transport)
+
+        _ = try await client.responses.create(OpenAIResponseCreateRequest(
+            model: "gpt-4.1-mini",
+            input: "Hello",
+            text: OpenAIResponseTextConfig(
+                format: .jsonSchema(
+                    name: "Answer",
+                    schema: ["type": .string("object"), "required": .array([.string("answer")])],
+                    description: "Answer schema.",
+                    strict: true
+                ),
+                verbosity: .low
+            )
+        ))
+
+        let object = try requestObject(from: transport)
+        let text = try #require(object["text"] as? [String: Any])
+        #expect(text["verbosity"] as? String == "low")
+        let format = try #require(text["format"] as? [String: Any])
+        #expect(format["type"] as? String == "json_schema")
+        #expect(format["name"] as? String == "Answer")
+        #expect(format["description"] as? String == "Answer schema.")
+        #expect(format["strict"] as? Bool == true)
+        let schema = try #require(format["schema"] as? [String: Any])
+        #expect(schema["type"] as? String == "object")
+    }
+
+    @Test
+    func functionCallOutputInputItemEncodes() async throws {
+        let transport = FakeOpenAITransport()
+        transport.enqueueResponse(successResponse())
+        let client = OpenAIClient(apiKey: "key", transport: transport)
+
+        _ = try await client.responses.create(OpenAIResponseCreateRequest(
+            model: "gpt-4.1-mini",
+            input: .items([
+                .message(OpenAIResponseInputMessage(role: "user", content: "Continue")),
+                .functionCallOutput(OpenAIResponseFunctionCallOutputInputItem(
+                    callID: "call_123",
+                    output: #"{"ok":true}"#
+                )),
+            ])
+        ))
+
+        let object = try requestObject(from: transport)
+        let input = try #require(object["input"] as? [[String: Any]])
+        #expect(input[0]["role"] as? String == "user")
+        #expect(input[1]["type"] as? String == "function_call_output")
+        #expect(input[1]["call_id"] as? String == "call_123")
+        #expect(input[1]["output"] as? String == #"{"ok":true}"#)
+    }
+
+    @Test
+    func responsesCreateStreamingPreservesFullCreateRequestAndAddsStream() async throws {
+        let transport = FakeOpenAITransport()
+        transport.enqueueStream(chunks: [
+            OpenAIStreamChunk(data: Data(#"{"type":"response.completed","response":{"id":"resp_123"}}"#.utf8)),
+        ])
+        let client = OpenAIClient(apiKey: "key", transport: transport)
+
+        _ = try await collect(client.responses.createStreaming(OpenAIResponseCreateRequest(
+            model: "gpt-4.1-mini",
+            input: "Hello",
+            previousResponseID: "resp_prev",
+            tools: [.function(OpenAIResponseFunctionTool(
+                name: "lookup",
+                parameters: ["type": .string("object")]
+            ))],
+            text: OpenAIResponseTextConfig(format: .jsonObject)
+        )))
+
+        let object = try requestObject(from: transport)
+        #expect(object["model"] as? String == "gpt-4.1-mini")
+        #expect(object["input"] as? String == "Hello")
+        #expect(object["previous_response_id"] as? String == "resp_prev")
+        #expect(object["stream"] as? Bool == true)
+        #expect((object["tools"] as? [[String: Any]])?.first?["name"] as? String == "lookup")
+        let text = try #require(object["text"] as? [String: Any])
+        #expect((text["format"] as? [String: Any])?["type"] as? String == "json_object")
+    }
+
+    @Test
     func responsesCreateStreamingDecodesFakeTransportChunksAndSkipsDone() async throws {
         let transport = FakeOpenAITransport()
         transport.enqueueStream(chunks: [
@@ -115,6 +287,99 @@ struct OpenAIResponsesTests {
         #expect(event.type == "response.output_text.delta")
         #expect(event.delta == "Hel")
         #expect(event.rawJSON == nil)
+    }
+
+    @Test
+    func streamFunctionCallArgumentsDeltaAndDoneDecode() throws {
+        let delta = try JSONDecoder().decode(
+            OpenAIResponseStreamEvent.self,
+            from: Data(#"{"type":"response.function_call_arguments.delta","delta":"{\"city\"","sequence_number":1}"#.utf8)
+        )
+
+        #expect(delta.type == "response.function_call_arguments.delta")
+        #expect(delta.delta == #"{"city""#)
+        #expect(delta.arguments == nil)
+        #expect(delta.name == nil)
+
+        let done = try JSONDecoder().decode(
+            OpenAIResponseStreamEvent.self,
+            from: Data(#"{"type":"response.function_call_arguments.done","arguments":"{\"city\":\"Sydney\"}","name":"lookup_weather","sequence_number":2}"#.utf8)
+        )
+
+        #expect(done.type == "response.function_call_arguments.done")
+        #expect(done.delta == nil)
+        #expect(done.arguments == #"{"city":"Sydney"}"#)
+        #expect(done.name == "lookup_weather")
+    }
+
+    @Test
+    func streamOutputItemDonePreservesFunctionCallItem() throws {
+        let raw = """
+        {
+          "type": "response.output_item.done",
+          "sequence_number": 3,
+          "item": {
+            "id": "fc_123",
+            "type": "function_call",
+            "call_id": "call_123",
+            "name": "lookup_weather",
+            "arguments": "{\\"city\\":\\"Sydney\\"}",
+            "status": "completed",
+            "namespace": "weather"
+          }
+        }
+        """
+
+        let event = try JSONDecoder().decode(OpenAIResponseStreamEvent.self, from: Data(raw.utf8))
+
+        #expect(event.type == "response.output_item.done")
+        #expect(event.sequenceNumber == 3)
+        let item = try #require(event.item)
+        #expect(item.id == "fc_123")
+        #expect(item.type == "function_call")
+        #expect(item.callID == "call_123")
+        #expect(item.name == "lookup_weather")
+        #expect(item.arguments == #"{"city":"Sydney"}"#)
+        #expect(item.status == "completed")
+        #expect(item.namespace == "weather")
+    }
+
+    @Test
+    func streamingOutputItemAddedPreservesItemPayload() async throws {
+        let raw = #"{"type":"response.output_item.added","sequence_number":2,"item":{"id":"fc_123","type":"function_call","call_id":"call_123","name":"lookup_weather","arguments":"{}","status":"in_progress","namespace":"weather"}}"#
+        let transport = FakeOpenAITransport()
+        transport.enqueueStream(chunks: [OpenAIStreamChunk(data: Data(raw.utf8))])
+        let client = OpenAIClient(apiKey: "key", transport: transport)
+
+        let events = try await collect(client.responses.createStreaming(
+            OpenAIResponseCreateRequest(model: "gpt-4.1-mini", input: "Hello")
+        ))
+
+        let event = try #require(events.first)
+        #expect(event.rawJSON == Data(raw.utf8))
+        #expect(event.item?.id == "fc_123")
+        #expect(event.item?.type == "function_call")
+        #expect(event.item?.callID == "call_123")
+        #expect(event.item?.name == "lookup_weather")
+        #expect(event.item?.arguments == "{}")
+        #expect(event.item?.status == "in_progress")
+        #expect(event.item?.namespace == "weather")
+    }
+
+    @Test
+    func responseCompletedStreamEventWithFunctionCallPreservesRawJSON() async throws {
+        let raw = #"{"type":"response.completed","response":{"id":"resp_123","output":[{"type":"function_call","call_id":"call_123","name":"lookup","arguments":"{}"}]}}"#
+        let transport = FakeOpenAITransport()
+        transport.enqueueStream(chunks: [OpenAIStreamChunk(data: Data(raw.utf8))])
+        let client = OpenAIClient(apiKey: "key", transport: transport)
+
+        let events = try await collect(client.responses.createStreaming(
+            OpenAIResponseCreateRequest(model: "gpt-4.1-mini", input: "Hello")
+        ))
+
+        let event = try #require(events.first)
+        #expect(event.rawJSON == Data(raw.utf8))
+        #expect(event.response?.functionCalls.first?.callID == "call_123")
     }
 
     @Test
@@ -530,6 +795,60 @@ struct OpenAIResponsesTests {
     }
 
     @Test
+    func functionCallOutputItemDecodesAndConvenienceFiltersCompleteCalls() throws {
+        let response = try JSONDecoder().decode(OpenAIResponse.self, from: Data("""
+        {
+          "id": "resp_123",
+          "output": [
+            {
+              "id": "fc_123",
+              "type": "function_call",
+              "call_id": "call_123",
+              "name": "lookup_weather",
+              "arguments": "{\\"city\\":\\"Sydney\\"}",
+              "status": "completed"
+            },
+            {
+              "type": "function_call",
+              "call_id": "call_incomplete",
+              "arguments": "{}"
+            }
+          ]
+        }
+        """.utf8))
+
+        let item = try #require(response.output?.first)
+        #expect(item.type == "function_call")
+        #expect(item.callID == "call_123")
+        #expect(item.name == "lookup_weather")
+        #expect(item.arguments == #"{"city":"Sydney"}"#)
+        #expect(response.functionCalls.count == 1)
+        #expect(response.functionCalls.first?.id == "fc_123")
+    }
+
+    @Test
+    func reasoningSummaryItemDecodesWithoutFailing() throws {
+        let response = try JSONDecoder().decode(OpenAIResponse.self, from: Data("""
+        {
+          "id": "resp_123",
+          "output": [
+            {
+              "type": "reasoning",
+              "summary": [
+                { "type": "summary_text", "text": "Checked available data." }
+              ],
+              "encrypted_content": "ignored"
+            }
+          ]
+        }
+        """.utf8))
+
+        #expect(response.output?.first?.type == "reasoning")
+        #expect(response.output?.first?.summary?.first?.text == "Checked available data.")
+        #expect(response.outputText == nil)
+    }
+
+    @Test
     func responsesCreatePropagatesStatusErrorsWithRequestID() async throws {
         let body = Data(#"{"error":{"message":"bad request","type":"invalid_request_error","param":"input","code":"bad_input"}}"#.utf8)
         let response = OpenAIHTTPResponse(
@@ -575,13 +894,46 @@ struct OpenAIResponsesTests {
     }
 
     @Test
+    func openAIJSONValueRoundTripsDecodedJSONValues() throws {
+        let raw = #"{"integer":1,"double":1.5,"object":{"nested":"value"},"array":[1,true,null],"bool":true,"null":null}"#
+        let decoded = try JSONDecoder().decode([String: OpenAIJSONValue].self, from: Data(raw.utf8))
+
+        #expect(decoded["integer"] == .integer(1))
+        #expect(decoded["double"] == .number(1.5))
+        #expect(decoded["object"] == .object(["nested": .string("value")]))
+        #expect(decoded["array"] == .array([.integer(1), .bool(true), .null]))
+        #expect(decoded["bool"] == .bool(true))
+        #expect(decoded["null"] == .null)
+
+        let encoded = try JSONEncoder().encode(decoded)
+        let roundTripped = try JSONDecoder().decode([String: OpenAIJSONValue].self, from: encoded)
+
+        #expect(roundTripped == decoded)
+    }
+
+    @Test
     func responseTypesAreSendable() {
         assertSendable(OpenAIResponseCreateRequest(model: "gpt-4.1-mini", input: "Hello"))
         assertSendable(OpenAIResponseCreateRequest(model: "gpt-4.1-mini", input: [
             OpenAIResponseInputMessage(role: "user", content: "Hello"),
         ]))
+        assertSendable(OpenAIResponseCreateRequest(
+            model: "gpt-4.1-mini",
+            input: .items([.functionCallOutput(OpenAIResponseFunctionCallOutputInputItem(callID: "call_123", output: "{}"))]),
+            tools: [.function(OpenAIResponseFunctionTool(name: "lookup", parameters: ["type": .string("object")]))],
+            toolChoice: .function(name: "lookup"),
+            text: OpenAIResponseTextConfig(format: .jsonSchema(name: "Result", schema: ["type": .string("object")]))
+        ))
         assertSendable(OpenAIResponseInput.text("Hello"))
         assertSendable(OpenAIResponseInput.messages([OpenAIResponseInputMessage(role: "user", content: "Hello")]))
+        assertSendable(OpenAIResponseInput.items([
+            .message(OpenAIResponseInputMessage(role: "user", content: "Hello")),
+            .functionCallOutput(OpenAIResponseFunctionCallOutputInputItem(callID: "call_123", output: "{}")),
+        ]))
+        assertSendable(OpenAIJSONValue.integer(1))
+        assertSendable(OpenAIResponseTool.function(OpenAIResponseFunctionTool(name: "lookup", parameters: [:])))
+        assertSendable(OpenAIResponseToolChoice.auto)
+        assertSendable(OpenAIResponseTextConfig(format: .jsonObject, verbosity: .medium))
         assertSendable(OpenAIResponseInputMessage(role: "user", content: "Hello"))
         assertSendable(OpenAIResponseGetRequest(
             include: [.reasoningEncryptedContent],
@@ -594,6 +946,7 @@ struct OpenAIResponsesTests {
         assertSendable(try! JSONDecoder().decode(OpenAIResponseUsage.self, from: Data(#"{}"#.utf8)))
         assertSendable(try! JSONDecoder().decode(OpenAIResponseOutputItem.self, from: Data(#"{}"#.utf8)))
         assertSendable(try! JSONDecoder().decode(OpenAIResponseContent.self, from: Data(#"{}"#.utf8)))
+        assertSendable(try! JSONDecoder().decode(OpenAIResponseReasoningSummaryPart.self, from: Data(#"{}"#.utf8)))
     }
 
     private func assertSendable<T: Sendable>(_ value: T) {
@@ -626,6 +979,17 @@ struct OpenAIResponsesTests {
             headers: [:],
             body: Data(#"{"id":"\#(id)","status":"completed"}"#.utf8)
         )
+    }
+
+    private func requestObject(from transport: FakeOpenAITransport) throws -> [String: Any] {
+        let request = try #require(transport.requests.first)
+        let body = try #require(request.body)
+        return try #require(JSONSerialization.jsonObject(with: body) as? [String: Any])
+    }
+
+    private func encodedJSONObject<T: Encodable>(_ value: T) throws -> [String: Any] {
+        let data = try JSONEncoder().encode(value)
+        return try #require(JSONSerialization.jsonObject(with: data) as? [String: Any])
     }
 
     private var realisticResponseFixture: String {

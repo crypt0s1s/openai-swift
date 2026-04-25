@@ -160,19 +160,17 @@ public struct OpenAIResponsesEndpoint: Sendable {
 }
 
 private struct OpenAIResponseCreateStreamingRequest: Encodable {
-    let model: String
-    let input: OpenAIResponseInput
+    let request: OpenAIResponseCreateRequest
     let stream = true
 
     init(request: OpenAIResponseCreateRequest) {
-        model = request.model
-        input = request.input
+        self.request = request
     }
 
-    enum CodingKeys: String, CodingKey {
-        case model
-        case input
-        case stream
+    func encode(to encoder: any Encoder) throws {
+        var container = encoder.container(keyedBy: OpenAIResponseCreateRequest.CodingKeys.self)
+        try request.encodeFields(to: &container)
+        try container.encode(stream, forKey: .stream)
     }
 }
 
@@ -231,7 +229,10 @@ public struct OpenAIResponseStreamEvent: Decodable, Sendable, Equatable {
     public let type: String
     public let sequenceNumber: Int?
     public let delta: String?
+    public let arguments: String?
+    public let name: String?
     public let text: String?
+    public let item: OpenAIResponseOutputItem?
     public let itemID: String?
     public let outputIndex: Int?
     public let contentIndex: Int?
@@ -244,7 +245,10 @@ public struct OpenAIResponseStreamEvent: Decodable, Sendable, Equatable {
         type = try container.decode(String.self, forKey: .type)
         sequenceNumber = try container.decodeIfPresent(Int.self, forKey: .sequenceNumber)
         delta = try container.decodeIfPresent(String.self, forKey: .delta)
+        arguments = try container.decodeIfPresent(String.self, forKey: .arguments)
+        name = try container.decodeIfPresent(String.self, forKey: .name)
         text = try container.decodeIfPresent(String.self, forKey: .text)
+        item = try container.decodeIfPresent(OpenAIResponseOutputItem.self, forKey: .item)
         itemID = try container.decodeIfPresent(String.self, forKey: .itemID)
         outputIndex = try container.decodeIfPresent(Int.self, forKey: .outputIndex)
         contentIndex = try container.decodeIfPresent(Int.self, forKey: .contentIndex)
@@ -265,7 +269,10 @@ public struct OpenAIResponseStreamEvent: Decodable, Sendable, Equatable {
         type = decodedType
         sequenceNumber = decoded.sequenceNumber
         delta = decoded.delta
+        arguments = decoded.arguments
+        name = decoded.name
         text = decoded.text
+        item = decoded.item
         itemID = decoded.itemID
         outputIndex = decoded.outputIndex
         contentIndex = decoded.contentIndex
@@ -278,7 +285,10 @@ public struct OpenAIResponseStreamEvent: Decodable, Sendable, Equatable {
         case type
         case sequenceNumber = "sequence_number"
         case delta
+        case arguments
+        case name
         case text
+        case item
         case itemID = "item_id"
         case outputIndex = "output_index"
         case contentIndex = "content_index"
@@ -290,7 +300,10 @@ public struct OpenAIResponseStreamEvent: Decodable, Sendable, Equatable {
         let type: String?
         let sequenceNumber: Int?
         let delta: String?
+        let arguments: String?
+        let name: String?
         let text: String?
+        let item: OpenAIResponseOutputItem?
         let itemID: String?
         let outputIndex: Int?
         let contentIndex: Int?
@@ -301,7 +314,10 @@ public struct OpenAIResponseStreamEvent: Decodable, Sendable, Equatable {
             case type
             case sequenceNumber = "sequence_number"
             case delta
+            case arguments
+            case name
             case text
+            case item
             case itemID = "item_id"
             case outputIndex = "output_index"
             case contentIndex = "content_index"
@@ -330,24 +346,157 @@ public struct OpenAIResponseStreamError: Error, Sendable, Equatable {
 public struct OpenAIResponseCreateRequest: Encodable, Sendable, Equatable {
     public let model: String
     public let input: OpenAIResponseInput
+    public let instructions: String?
+    public let previousResponseID: String?
+    public let tools: [OpenAIResponseTool]
+    public let toolChoice: OpenAIResponseToolChoice?
+    public let text: OpenAIResponseTextConfig?
+    public let maxOutputTokens: Int?
+    public let parallelToolCalls: Bool?
+    public let maxToolCalls: Int?
+    public let temperature: Double?
+    public let topP: Double?
+    public let store: Bool?
 
-    public init(model: String, input: OpenAIResponseInput) {
+    public init(
+        model: String,
+        input: OpenAIResponseInput,
+        instructions: String? = nil,
+        previousResponseID: String? = nil,
+        tools: [OpenAIResponseTool] = [],
+        toolChoice: OpenAIResponseToolChoice? = nil,
+        text: OpenAIResponseTextConfig? = nil,
+        maxOutputTokens: Int? = nil,
+        parallelToolCalls: Bool? = nil,
+        maxToolCalls: Int? = nil,
+        temperature: Double? = nil,
+        topP: Double? = nil,
+        store: Bool? = nil
+    ) {
         self.model = model
         self.input = input
+        self.instructions = instructions
+        self.previousResponseID = previousResponseID
+        self.tools = tools
+        self.toolChoice = toolChoice
+        self.text = text
+        self.maxOutputTokens = maxOutputTokens
+        self.parallelToolCalls = parallelToolCalls
+        self.maxToolCalls = maxToolCalls
+        self.temperature = temperature
+        self.topP = topP
+        self.store = store
     }
 
-    public init(model: String, input: String) {
-        self.init(model: model, input: .text(input))
+    public init(
+        model: String,
+        input: String,
+        instructions: String? = nil,
+        previousResponseID: String? = nil,
+        tools: [OpenAIResponseTool] = [],
+        toolChoice: OpenAIResponseToolChoice? = nil,
+        text: OpenAIResponseTextConfig? = nil,
+        maxOutputTokens: Int? = nil,
+        parallelToolCalls: Bool? = nil,
+        maxToolCalls: Int? = nil,
+        temperature: Double? = nil,
+        topP: Double? = nil,
+        store: Bool? = nil
+    ) {
+        self.init(
+            model: model,
+            input: .text(input),
+            instructions: instructions,
+            previousResponseID: previousResponseID,
+            tools: tools,
+            toolChoice: toolChoice,
+            text: text,
+            maxOutputTokens: maxOutputTokens,
+            parallelToolCalls: parallelToolCalls,
+            maxToolCalls: maxToolCalls,
+            temperature: temperature,
+            topP: topP,
+            store: store
+        )
     }
 
-    public init(model: String, input: [OpenAIResponseInputMessage]) {
-        self.init(model: model, input: .messages(input))
+    public init(
+        model: String,
+        input: [OpenAIResponseInputMessage],
+        instructions: String? = nil,
+        previousResponseID: String? = nil,
+        tools: [OpenAIResponseTool] = [],
+        toolChoice: OpenAIResponseToolChoice? = nil,
+        text: OpenAIResponseTextConfig? = nil,
+        maxOutputTokens: Int? = nil,
+        parallelToolCalls: Bool? = nil,
+        maxToolCalls: Int? = nil,
+        temperature: Double? = nil,
+        topP: Double? = nil,
+        store: Bool? = nil
+    ) {
+        self.init(
+            model: model,
+            input: .messages(input),
+            instructions: instructions,
+            previousResponseID: previousResponseID,
+            tools: tools,
+            toolChoice: toolChoice,
+            text: text,
+            maxOutputTokens: maxOutputTokens,
+            parallelToolCalls: parallelToolCalls,
+            maxToolCalls: maxToolCalls,
+            temperature: temperature,
+            topP: topP,
+            store: store
+        )
+    }
+
+    public func encode(to encoder: any Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try encodeFields(to: &container)
+    }
+
+    fileprivate func encodeFields(to container: inout KeyedEncodingContainer<CodingKeys>) throws {
+        try container.encode(model, forKey: .model)
+        try container.encode(input, forKey: .input)
+        try container.encodeIfPresent(instructions, forKey: .instructions)
+        try container.encodeIfPresent(previousResponseID, forKey: .previousResponseID)
+        if !tools.isEmpty {
+            try container.encode(tools, forKey: .tools)
+        }
+        try container.encodeIfPresent(toolChoice, forKey: .toolChoice)
+        try container.encodeIfPresent(text, forKey: .text)
+        try container.encodeIfPresent(maxOutputTokens, forKey: .maxOutputTokens)
+        try container.encodeIfPresent(parallelToolCalls, forKey: .parallelToolCalls)
+        try container.encodeIfPresent(maxToolCalls, forKey: .maxToolCalls)
+        try container.encodeIfPresent(temperature, forKey: .temperature)
+        try container.encodeIfPresent(topP, forKey: .topP)
+        try container.encodeIfPresent(store, forKey: .store)
+    }
+
+    fileprivate enum CodingKeys: String, CodingKey {
+        case model
+        case input
+        case instructions
+        case previousResponseID = "previous_response_id"
+        case tools
+        case toolChoice = "tool_choice"
+        case text
+        case maxOutputTokens = "max_output_tokens"
+        case parallelToolCalls = "parallel_tool_calls"
+        case maxToolCalls = "max_tool_calls"
+        case temperature
+        case topP = "top_p"
+        case store
+        case stream
     }
 }
 
 public enum OpenAIResponseInput: Encodable, Sendable, Equatable {
     case text(String)
     case messages([OpenAIResponseInputMessage])
+    case items([OpenAIResponseInputItem])
 
     public func encode(to encoder: any Encoder) throws {
         switch self {
@@ -357,6 +506,9 @@ public enum OpenAIResponseInput: Encodable, Sendable, Equatable {
         case let .messages(messages):
             var container = encoder.singleValueContainer()
             try container.encode(messages)
+        case let .items(items):
+            var container = encoder.singleValueContainer()
+            try container.encode(items)
         }
     }
 }
@@ -369,6 +521,229 @@ public struct OpenAIResponseInputMessage: Encodable, Sendable, Equatable {
         self.role = role
         self.content = content
     }
+}
+
+public enum OpenAIResponseInputItem: Encodable, Sendable, Equatable {
+    case message(OpenAIResponseInputMessage)
+    case functionCallOutput(OpenAIResponseFunctionCallOutputInputItem)
+
+    public func encode(to encoder: any Encoder) throws {
+        switch self {
+        case let .message(message):
+            try message.encode(to: encoder)
+        case let .functionCallOutput(output):
+            try output.encode(to: encoder)
+        }
+    }
+}
+
+public struct OpenAIResponseFunctionCallOutputInputItem: Encodable, Sendable, Equatable {
+    public let callID: String
+    public let output: String
+
+    public init(callID: String, output: String) {
+        self.callID = callID
+        self.output = output
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case type
+        case callID = "call_id"
+        case output
+    }
+
+    public func encode(to encoder: any Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode("function_call_output", forKey: .type)
+        try container.encode(callID, forKey: .callID)
+        try container.encode(output, forKey: .output)
+    }
+}
+
+public typealias OpenAIJSONSchema = [String: OpenAIJSONValue]
+
+public enum OpenAIJSONValue: Codable, Sendable, Equatable {
+    case null
+    case bool(Bool)
+    case integer(Int64)
+    case number(Double)
+    case string(String)
+    case array([OpenAIJSONValue])
+    case object([String: OpenAIJSONValue])
+
+    public init(from decoder: any Decoder) throws {
+        let container = try decoder.singleValueContainer()
+        if container.decodeNil() {
+            self = .null
+        } else if let value = try? container.decode(Bool.self) {
+            self = .bool(value)
+        } else if let value = try? container.decode(Int64.self) {
+            self = .integer(value)
+        } else if let value = try? container.decode(Double.self) {
+            self = .number(value)
+        } else if let value = try? container.decode(String.self) {
+            self = .string(value)
+        } else if let value = try? container.decode([OpenAIJSONValue].self) {
+            self = .array(value)
+        } else if let value = try? container.decode([String: OpenAIJSONValue].self) {
+            self = .object(value)
+        } else {
+            throw DecodingError.dataCorruptedError(in: container, debugDescription: "Unsupported JSON value")
+        }
+    }
+
+    public func encode(to encoder: any Encoder) throws {
+        var container = encoder.singleValueContainer()
+        switch self {
+        case .null:
+            try container.encodeNil()
+        case let .bool(value):
+            try container.encode(value)
+        case let .integer(value):
+            try container.encode(value)
+        case let .number(value):
+            try container.encode(value)
+        case let .string(value):
+            try container.encode(value)
+        case let .array(value):
+            try container.encode(value)
+        case let .object(value):
+            try container.encode(value)
+        }
+    }
+}
+
+public enum OpenAIResponseTool: Encodable, Sendable, Equatable {
+    case function(OpenAIResponseFunctionTool)
+
+    public func encode(to encoder: any Encoder) throws {
+        switch self {
+        case let .function(tool):
+            try tool.encode(to: encoder)
+        }
+    }
+}
+
+public struct OpenAIResponseFunctionTool: Encodable, Sendable, Equatable {
+    public let name: String
+    public let description: String?
+    public let parameters: OpenAIJSONSchema
+    public let strict: Bool?
+
+    public init(
+        name: String,
+        parameters: OpenAIJSONSchema,
+        description: String? = nil,
+        strict: Bool? = true
+    ) {
+        self.name = name
+        self.description = description
+        self.parameters = parameters
+        self.strict = strict
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case type
+        case name
+        case description
+        case parameters
+        case strict
+    }
+
+    public func encode(to encoder: any Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode("function", forKey: .type)
+        try container.encode(name, forKey: .name)
+        try container.encodeIfPresent(description, forKey: .description)
+        try container.encode(parameters, forKey: .parameters)
+        try container.encodeIfPresent(strict, forKey: .strict)
+    }
+}
+
+public enum OpenAIResponseToolChoice: Encodable, Sendable, Equatable {
+    case auto
+    case none
+    case required
+    case function(name: String)
+
+    public func encode(to encoder: any Encoder) throws {
+        switch self {
+        case .auto:
+            var container = encoder.singleValueContainer()
+            try container.encode("auto")
+        case .none:
+            var container = encoder.singleValueContainer()
+            try container.encode("none")
+        case .required:
+            var container = encoder.singleValueContainer()
+            try container.encode("required")
+        case let .function(name):
+            var container = encoder.container(keyedBy: CodingKeys.self)
+            try container.encode("function", forKey: .type)
+            try container.encode(name, forKey: .name)
+        }
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case type
+        case name
+    }
+}
+
+public struct OpenAIResponseTextConfig: Encodable, Sendable, Equatable {
+    public let format: OpenAIResponseTextFormat?
+    public let verbosity: OpenAIResponseTextVerbosity?
+
+    public init(format: OpenAIResponseTextFormat? = nil, verbosity: OpenAIResponseTextVerbosity? = nil) {
+        self.format = format
+        self.verbosity = verbosity
+    }
+}
+
+public enum OpenAIResponseTextFormat: Encodable, Sendable, Equatable {
+    case text
+    case jsonObject
+    case jsonSchema(name: String, schema: OpenAIJSONSchema, description: String? = nil, strict: Bool? = nil)
+
+    public func encode(to encoder: any Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        switch self {
+        case .text:
+            try container.encode("text", forKey: .type)
+        case .jsonObject:
+            try container.encode("json_object", forKey: .type)
+        case let .jsonSchema(name, schema, description, strict):
+            try container.encode("json_schema", forKey: .type)
+            try container.encode(name, forKey: .name)
+            try container.encode(schema, forKey: .schema)
+            try container.encodeIfPresent(description, forKey: .description)
+            try container.encodeIfPresent(strict, forKey: .strict)
+        }
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case type
+        case name
+        case schema
+        case description
+        case strict
+    }
+}
+
+public struct OpenAIResponseTextVerbosity: RawRepresentable, Encodable, Sendable, Equatable, Hashable, ExpressibleByStringLiteral {
+    public let rawValue: String
+
+    public init(rawValue: String) {
+        self.rawValue = rawValue
+    }
+
+    public init(stringLiteral value: String) {
+        self.rawValue = value
+    }
+
+    public static let low = Self(rawValue: "low")
+    public static let medium = Self(rawValue: "medium")
+    public static let high = Self(rawValue: "high")
 }
 
 public struct OpenAIResponse: Decodable, Sendable, Equatable {
@@ -401,6 +776,12 @@ public struct OpenAIResponse: Decodable, Sendable, Equatable {
         }
 
         return parts.joined()
+    }
+
+    public var functionCalls: [OpenAIResponseOutputItem] {
+        output?.filter { item in
+            item.type == "function_call" && item.callID != nil && item.name != nil && item.arguments != nil
+        } ?? []
     }
 
     public static func == (lhs: OpenAIResponse, rhs: OpenAIResponse) -> Bool {
@@ -462,9 +843,32 @@ public struct OpenAIResponseOutputItem: Decodable, Sendable, Equatable {
     public let status: String?
     public let role: String?
     public let content: [OpenAIResponseContent]?
+    public let arguments: String?
+    public let callID: String?
+    public let name: String?
+    public let namespace: String?
+    public let summary: [OpenAIResponseReasoningSummaryPart]?
+
+    private enum CodingKeys: String, CodingKey {
+        case id
+        case type
+        case status
+        case role
+        case content
+        case arguments
+        case callID = "call_id"
+        case name
+        case namespace
+        case summary
+    }
 }
 
 public struct OpenAIResponseContent: Decodable, Sendable, Equatable {
+    public let type: String?
+    public let text: String?
+}
+
+public struct OpenAIResponseReasoningSummaryPart: Decodable, Sendable, Equatable {
     public let type: String?
     public let text: String?
 }
