@@ -256,6 +256,44 @@ struct OpenAIResponsesTests {
     }
 
     @Test
+    func webSearchToolEncodesDirectly() throws {
+        let object = try encodedJSONObject(OpenAIResponseTool.webSearch(OpenAIResponseWebSearchTool(
+            searchContextSize: .high,
+            userLocation: OpenAIResponseWebSearchUserLocation(
+                country: "US",
+                city: "San Francisco",
+                region: "CA",
+                timezone: "America/Los_Angeles"
+            ),
+            filters: OpenAIResponseWebSearchFilters(allowedDomains: ["example.com"]),
+            externalWebAccess: false
+        )))
+
+        #expect(object["type"] as? String == "web_search")
+        #expect(object["search_context_size"] as? String == "high")
+        let location = try #require(object["user_location"] as? [String: Any])
+        #expect(location["type"] as? String == "approximate")
+        #expect(location["country"] as? String == "US")
+        #expect(location["city"] as? String == "San Francisco")
+        #expect(location["region"] as? String == "CA")
+        #expect(location["timezone"] as? String == "America/Los_Angeles")
+        let filters = try #require(object["filters"] as? [String: Any])
+        #expect(filters["allowed_domains"] as? [String] == ["example.com"])
+        #expect(object["external_web_access"] as? Bool == false)
+    }
+
+    @Test
+    func webSearchToolOmitsOptionalFieldsWhenNil() throws {
+        let object = try encodedJSONObject(OpenAIResponseTool.webSearch(OpenAIResponseWebSearchTool()))
+
+        #expect(object["type"] as? String == "web_search")
+        #expect(object["search_context_size"] as? String == "medium")
+        #expect(object["user_location"] == nil)
+        #expect(object["filters"] == nil)
+        #expect(object["external_web_access"] == nil)
+    }
+
+    @Test
     func fileSearchRankerEncodesSupportedConstants() throws {
         #expect(try encodedJSONObject(["ranker": OpenAIResponseFileSearchRanker.auto])["ranker"] as? String == "auto")
         #expect(
@@ -1284,6 +1322,7 @@ struct OpenAIResponsesTests {
         assertSendable(OpenAIJSONValue.integer(1))
         assertSendable(OpenAIResponseTool.function(OpenAIResponseFunctionTool(name: "lookup", parameters: [:])))
         assertSendable(OpenAIResponseTool.fileSearch(OpenAIResponseFileSearchTool(vectorStoreIDs: ["vs_123"])))
+        assertSendable(OpenAIResponseTool.webSearch(OpenAIResponseWebSearchTool()))
         assertSendable(OpenAIResponseFileSearchTool(
             vectorStoreIDs: ["vs_123"],
             filters: .comparison(OpenAIFileSearchComparisonFilter(type: .eq, key: "topic", value: .string("swift"))),

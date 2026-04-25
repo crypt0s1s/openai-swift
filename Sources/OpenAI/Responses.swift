@@ -683,12 +683,15 @@ public enum OpenAIJSONValue: Codable, Sendable, Equatable {
 public enum OpenAIResponseTool: Encodable, Sendable, Equatable {
     case function(OpenAIResponseFunctionTool)
     case fileSearch(OpenAIResponseFileSearchTool)
+    case webSearch(OpenAIResponseWebSearchTool)
 
     public func encode(to encoder: any Encoder) throws {
         switch self {
         case let .function(tool):
             try tool.encode(to: encoder)
         case let .fileSearch(tool):
+            try tool.encode(to: encoder)
+        case let .webSearch(tool):
             try tool.encode(to: encoder)
         }
     }
@@ -789,6 +792,111 @@ public struct OpenAIResponseFileSearchRankingOptions: Encodable, Sendable, Equat
         case ranker
         case scoreThreshold = "score_threshold"
         case hybridSearch = "hybrid_search"
+    }
+}
+
+public struct OpenAIResponseWebSearchTool: Encodable, Sendable, Equatable {
+    public let searchContextSize: OpenAIResponseWebSearchContextSize
+    public let userLocation: OpenAIResponseWebSearchUserLocation?
+    public let filters: OpenAIResponseWebSearchFilters?
+    public let externalWebAccess: Bool?
+
+    public init(
+        searchContextSize: OpenAIResponseWebSearchContextSize = .medium,
+        userLocation: OpenAIResponseWebSearchUserLocation? = nil,
+        filters: OpenAIResponseWebSearchFilters? = nil,
+        externalWebAccess: Bool? = nil
+    ) {
+        self.searchContextSize = searchContextSize
+        self.userLocation = userLocation
+        self.filters = filters
+        self.externalWebAccess = externalWebAccess
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case type
+        case searchContextSize = "search_context_size"
+        case userLocation = "user_location"
+        case filters
+        case externalWebAccess = "external_web_access"
+    }
+
+    public func encode(to encoder: any Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode("web_search", forKey: .type)
+        try container.encode(searchContextSize, forKey: .searchContextSize)
+        try container.encodeIfPresent(userLocation, forKey: .userLocation)
+        try container.encodeIfPresent(filters, forKey: .filters)
+        try container.encodeIfPresent(externalWebAccess, forKey: .externalWebAccess)
+    }
+}
+
+public struct OpenAIResponseWebSearchContextSize: RawRepresentable, ExpressibleByStringLiteral, Encodable, Sendable, Equatable {
+    public let rawValue: String
+
+    public init(rawValue: String) {
+        self.rawValue = rawValue
+    }
+
+    public init(stringLiteral value: String) {
+        self.rawValue = value
+    }
+
+    public func encode(to encoder: any Encoder) throws {
+        var container = encoder.singleValueContainer()
+        try container.encode(rawValue)
+    }
+
+    public static let low = Self(rawValue: "low")
+    public static let medium = Self(rawValue: "medium")
+    public static let high = Self(rawValue: "high")
+}
+
+public struct OpenAIResponseWebSearchUserLocation: Encodable, Sendable, Equatable {
+    public let country: String?
+    public let city: String?
+    public let region: String?
+    public let timezone: String?
+
+    public init(
+        country: String? = nil,
+        city: String? = nil,
+        region: String? = nil,
+        timezone: String? = nil
+    ) {
+        self.country = country
+        self.city = city
+        self.region = region
+        self.timezone = timezone
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case type
+        case country
+        case city
+        case region
+        case timezone
+    }
+
+    public func encode(to encoder: any Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode("approximate", forKey: .type)
+        try container.encodeIfPresent(country, forKey: .country)
+        try container.encodeIfPresent(city, forKey: .city)
+        try container.encodeIfPresent(region, forKey: .region)
+        try container.encodeIfPresent(timezone, forKey: .timezone)
+    }
+}
+
+public struct OpenAIResponseWebSearchFilters: Encodable, Sendable, Equatable {
+    public let allowedDomains: [String]
+
+    public init(allowedDomains: [String]) {
+        self.allowedDomains = allowedDomains
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case allowedDomains = "allowed_domains"
     }
 }
 
