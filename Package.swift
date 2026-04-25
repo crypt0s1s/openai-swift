@@ -30,7 +30,7 @@ let package = Package(
         ),
         .testTarget(
             name: "OpenAITests",
-            dependencies: ["OpenAI"]
+            dependencies: ["OpenAI", "OpenAITesting"]
         ),
         .testTarget(
             name: "OpenAITestingTests",
