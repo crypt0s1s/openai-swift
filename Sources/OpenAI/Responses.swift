@@ -537,15 +537,45 @@ public struct OpenAIResponseInputMessage: Encodable, Sendable, Equatable {
 
 public enum OpenAIResponseInputItem: Encodable, Sendable, Equatable {
     case message(OpenAIResponseInputMessage)
+    case functionCall(OpenAIResponseFunctionCallInputItem)
     case functionCallOutput(OpenAIResponseFunctionCallOutputInputItem)
 
     public func encode(to encoder: any Encoder) throws {
         switch self {
         case let .message(message):
             try message.encode(to: encoder)
+        case let .functionCall(call):
+            try call.encode(to: encoder)
         case let .functionCallOutput(output):
             try output.encode(to: encoder)
         }
+    }
+}
+
+public struct OpenAIResponseFunctionCallInputItem: Encodable, Sendable, Equatable {
+    public let callID: String
+    public let name: String
+    public let arguments: String
+
+    public init(callID: String, name: String, arguments: String) {
+        self.callID = callID
+        self.name = name
+        self.arguments = arguments
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case type
+        case callID = "call_id"
+        case name
+        case arguments
+    }
+
+    public func encode(to encoder: any Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode("function_call", forKey: .type)
+        try container.encode(callID, forKey: .callID)
+        try container.encode(name, forKey: .name)
+        try container.encode(arguments, forKey: .arguments)
     }
 }
 

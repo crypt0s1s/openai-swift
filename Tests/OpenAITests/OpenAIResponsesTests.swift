@@ -331,6 +331,37 @@ struct OpenAIResponsesTests {
     }
 
     @Test
+    func functionCallInputItemEncodes() async throws {
+        let transport = FakeOpenAITransport()
+        transport.enqueueResponse(successResponse())
+        let client = OpenAIClient(apiKey: "key", transport: transport)
+
+        _ = try await client.responses.create(OpenAIResponseCreateRequest(
+            model: "gpt-4.1-mini",
+            input: .items([
+                .message(OpenAIResponseInputMessage(role: "user", content: "Weather?")),
+                .functionCall(OpenAIResponseFunctionCallInputItem(
+                    callID: "call_123",
+                    name: "get_weather",
+                    arguments: #"{"city":"Sydney"}"#
+                )),
+                .functionCallOutput(OpenAIResponseFunctionCallOutputInputItem(
+                    callID: "call_123",
+                    output: "sunny"
+                )),
+            ])
+        ))
+
+        let object = try requestObject(from: transport)
+        let input = try #require(object["input"] as? [[String: Any]])
+        #expect(input[1]["type"] as? String == "function_call")
+        #expect(input[1]["call_id"] as? String == "call_123")
+        #expect(input[1]["name"] as? String == "get_weather")
+        #expect(input[1]["arguments"] as? String == #"{"city":"Sydney"}"#)
+        #expect(input[2]["type"] as? String == "function_call_output")
+    }
+
+    @Test
     func responsesCreateStreamingPreservesFullCreateRequestAndAddsStream() async throws {
         let transport = FakeOpenAITransport()
         transport.enqueueStream(chunks: [
