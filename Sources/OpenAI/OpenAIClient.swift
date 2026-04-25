@@ -38,7 +38,8 @@ public struct OpenAIClient: Sendable {
         method: String,
         path: String,
         headers: [String: String] = [:],
-        body: Data? = nil
+        body: Data? = nil,
+        accept: String = "application/json"
     ) async throws -> OpenAIHTTPResponse {
         guard !configuration.apiKey.isEmpty else {
             throw OpenAIClientError.missingAPIKey
@@ -51,7 +52,7 @@ public struct OpenAIClient: Sendable {
             let request = OpenAIHTTPRequest(
                 method: method,
                 url: url,
-                headers: makeHeaders(callerHeaders: headers, body: body, attempt: attempt),
+                headers: makeHeaders(callerHeaders: headers, body: body, attempt: attempt, accept: accept),
                 body: body,
                 timeout: requestTimeout
             )

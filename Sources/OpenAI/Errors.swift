@@ -6,6 +6,10 @@ public enum OpenAITransportError: Error, Sendable, Equatable {
     case streamingUnsupported
 }
 
+public enum OpenAIResponseError: Error, Sendable, Equatable {
+    case missingResponseID
+}
+
 public struct OpenAIError: Error, Decodable, Sendable, Equatable {
     public let message: String
     public let type: String?

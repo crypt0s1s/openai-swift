@@ -180,6 +180,149 @@ struct OpenAIResponsesTests {
     }
 
     @Test
+    func responsesGetSendsGETToResponseIDWithNilBodyAndDecodes() async throws {
+        let transport = FakeOpenAITransport()
+        transport.enqueueResponse(successResponse(id: "resp_get"))
+        let client = OpenAIClient(apiKey: "key", transport: transport)
+
+        let response = try await client.responses.get("resp_get")
+
+        #expect(response.id == "resp_get")
+        let request = try #require(transport.requests.first)
+        #expect(request.method == "GET")
+        #expect(request.url.absoluteString == "https://api.openai.com/v1/responses/resp_get")
+        #expect(request.body == nil)
+        #expect(request.headers["Accept"] == "application/json")
+        #expect(request.headers["Content-Type"] == nil)
+    }
+
+    @Test
+    func responsesGetEncodesGoCompatibleQueryParameters() async throws {
+        let transport = FakeOpenAITransport()
+        transport.enqueueResponse(successResponse())
+        let client = OpenAIClient(apiKey: "key", transport: transport)
+
+        _ = try await client.responses.get("resp_123", query: OpenAIResponseGetRequest(
+            include: [
+                .fileSearchCallResults,
+                .webSearchCallActionSources,
+                "future_include.value",
+            ],
+            includeObfuscation: false,
+            startingAfter: 9_223_372_036_854_775_807
+        ))
+
+        let request = try #require(transport.requests.first)
+        let url = request.url.absoluteString
+        #expect(url.hasPrefix("https://api.openai.com/v1/responses/resp_123?"))
+        #expect(url.contains("include%5B%5D=file_search_call.results"))
+        #expect(url.contains("include%5B%5D=web_search_call.action.sources"))
+        #expect(url.contains("include%5B%5D=future_include.value"))
+        #expect(url.contains("include_obfuscation=false"))
+        #expect(url.contains("starting_after=9223372036854775807"))
+    }
+
+    @Test
+    func responsesGetEscapesResponseIDAsSinglePathSegment() async throws {
+        let transport = FakeOpenAITransport()
+        let client = OpenAIClient(apiKey: "key", transport: transport)
+        let ids = ["resp/with/slash", "resp with space", "resp?query", "resp%percent"]
+
+        for id in ids {
+            transport.enqueueResponse(successResponse(id: id))
+            _ = try await client.responses.get(id)
+        }
+
+        #expect(transport.requests.map(\.url.absoluteString) == [
+            "https://api.openai.com/v1/responses/resp%2Fwith%2Fslash",
+            "https://api.openai.com/v1/responses/resp%20with%20space",
+            "https://api.openai.com/v1/responses/resp%3Fquery",
+            "https://api.openai.com/v1/responses/resp%25percent",
+        ])
+    }
+
+    @Test
+    func responsesGetStreamingSendsGETQueryEventStreamHeadersAndDecodesEvents() async throws {
+        let transport = FakeOpenAITransport()
+        transport.enqueueStream(chunks: [
+            OpenAIStreamChunk(data: Data(#"{"type":"response.output_text.delta","delta":"Hel","sequence_number":1}"#.utf8)),
+            OpenAIStreamChunk(data: Data("[DONE]".utf8)),
+        ])
+        let client = OpenAIClient(apiKey: "key", transport: transport)
+
+        let events = try await collect(client.responses.getStreaming(
+            "resp_123",
+            query: OpenAIResponseGetRequest(include: [.messageOutputTextLogprobs], includeObfuscation: true)
+        ))
+
+        #expect(events.map(\.delta) == ["Hel"])
+        let request = try #require(transport.requests.first)
+        #expect(request.method == "GET")
+        #expect(request.body == nil)
+        #expect(request.headers["Accept"] == "text/event-stream")
+        #expect(request.headers["Content-Type"] == nil)
+        let url = request.url.absoluteString
+        #expect(url.hasPrefix("https://api.openai.com/v1/responses/resp_123?"))
+        #expect(url.contains("include%5B%5D=message.output_text.logprobs"))
+        #expect(url.contains("include_obfuscation=true"))
+        #expect(url.contains("stream=true"))
+    }
+
+    @Test
+    func responsesCancelSendsPOSTToCancelWithNilBodyAndDecodes() async throws {
+        let transport = FakeOpenAITransport()
+        transport.enqueueResponse(successResponse(id: "resp_cancelled"))
+        let client = OpenAIClient(apiKey: "key", transport: transport)
+
+        let response = try await client.responses.cancel("resp_cancelled")
+
+        #expect(response.id == "resp_cancelled")
+        let request = try #require(transport.requests.first)
+        #expect(request.method == "POST")
+        #expect(request.url.absoluteString == "https://api.openai.com/v1/responses/resp_cancelled/cancel")
+        #expect(request.body == nil)
+        #expect(request.headers["Accept"] == "application/json")
+        #expect(request.headers["Content-Type"] == nil)
+    }
+
+    @Test
+    func responsesDeleteSendsDELETEWithNilBodyAndWildcardAccept() async throws {
+        let transport = FakeOpenAITransport()
+        transport.enqueueResponse(OpenAIHTTPResponse(statusCode: 204, headers: [:], body: Data()))
+        let client = OpenAIClient(apiKey: "key", transport: transport)
+
+        try await client.responses.delete("resp_delete")
+
+        let request = try #require(transport.requests.first)
+        #expect(request.method == "DELETE")
+        #expect(request.url.absoluteString == "https://api.openai.com/v1/responses/resp_delete")
+        #expect(request.body == nil)
+        #expect(request.headers["Accept"] == "*/*")
+        #expect(request.headers["Content-Type"] == nil)
+    }
+
+    @Test
+    func responsesLifecycleEmptyResponseIDFailsBeforeTransport() async throws {
+        let transport = FakeOpenAITransport()
+        let client = OpenAIClient(apiKey: "key", transport: transport)
+
+        await expectMissingResponseID {
+            _ = try await client.responses.get("")
+        }
+        await expectMissingResponseID {
+            _ = try await client.responses.cancel("")
+        }
+        await expectMissingResponseID {
+            try await client.responses.delete("")
+        }
+        await expectMissingResponseID {
+            _ = try await collect(client.responses.getStreaming(""))
+        }
+
+        #expect(transport.requests.isEmpty)
+    }
+
+    @Test
     func responsesCreateStreamingPropagatesStreamingStatusError() async throws {
         let response = OpenAIHTTPResponse(
             statusCode: 429,
@@ -440,6 +583,13 @@ struct OpenAIResponsesTests {
         assertSendable(OpenAIResponseInput.text("Hello"))
         assertSendable(OpenAIResponseInput.messages([OpenAIResponseInputMessage(role: "user", content: "Hello")]))
         assertSendable(OpenAIResponseInputMessage(role: "user", content: "Hello"))
+        assertSendable(OpenAIResponseGetRequest(
+            include: [.reasoningEncryptedContent],
+            includeObfuscation: true,
+            startingAfter: 0
+        ))
+        assertSendable(OpenAIResponseIncludable.codeInterpreterCallOutputs)
+        assertSendable(OpenAIResponseError.missingResponseID)
         assertSendable(try! JSONDecoder().decode(OpenAIResponse.self, from: Data(#"{"id":"resp_123"}"#.utf8)))
         assertSendable(try! JSONDecoder().decode(OpenAIResponseUsage.self, from: Data(#"{}"#.utf8)))
         assertSendable(try! JSONDecoder().decode(OpenAIResponseOutputItem.self, from: Data(#"{}"#.utf8)))
@@ -460,11 +610,21 @@ struct OpenAIResponsesTests {
         return events
     }
 
-    private func successResponse() -> OpenAIHTTPResponse {
+    private func expectMissingResponseID(_ operation: () async throws -> Void) async {
+        do {
+            try await operation()
+            Issue.record("Expected missing response ID")
+        } catch OpenAIResponseError.missingResponseID {
+        } catch {
+            Issue.record("Unexpected error: \(error)")
+        }
+    }
+
+    private func successResponse(id: String = "resp_123") -> OpenAIHTTPResponse {
         OpenAIHTTPResponse(
             statusCode: 200,
             headers: [:],
-            body: Data(#"{"id":"resp_123","status":"completed"}"#.utf8)
+            body: Data(#"{"id":"\#(id)","status":"completed"}"#.utf8)
         )
     }
 

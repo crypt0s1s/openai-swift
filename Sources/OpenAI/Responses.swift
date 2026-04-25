@@ -52,6 +52,117 @@ public struct OpenAIResponsesEndpoint: Sendable {
             }
         }
     }
+
+    public func get(
+        _ responseID: String,
+        query: OpenAIResponseGetRequest = OpenAIResponseGetRequest()
+    ) async throws -> OpenAIResponse {
+        guard !responseID.isEmpty else {
+            throw OpenAIResponseError.missingResponseID
+        }
+
+        let response = try await client.send(
+            method: "GET",
+            path: responsePath(responseID, query: query)
+        )
+        return try JSONDecoder().decode(OpenAIResponse.self, from: response.body)
+    }
+
+    public func getStreaming(
+        _ responseID: String,
+        query: OpenAIResponseGetRequest = OpenAIResponseGetRequest()
+    ) -> AsyncThrowingStream<OpenAIResponseStreamEvent, Error> {
+        AsyncThrowingStream { continuation in
+            guard !responseID.isEmpty else {
+                continuation.finish(throwing: OpenAIResponseError.missingResponseID)
+                return
+            }
+
+            let task = Task {
+                do {
+                    var didReceiveDone = false
+                    for try await chunk in client.stream(
+                        method: "GET",
+                        path: responsePath(responseID, query: query, stream: true)
+                    ) {
+                        guard !didReceiveDone else {
+                            continue
+                        }
+                        if String(decoding: chunk.data, as: UTF8.self).hasPrefix("[DONE]") {
+                            didReceiveDone = true
+                            continue
+                        }
+                        let event = try OpenAIResponseStreamEvent(data: chunk.data, event: chunk.event)
+                        if event.type == "error" || event.error != nil {
+                            throw OpenAIResponseStreamError(event: event)
+                        }
+                        continuation.yield(event)
+                    }
+                    continuation.finish()
+                } catch {
+                    continuation.finish(throwing: error)
+                }
+            }
+
+            continuation.onTermination = { _ in
+                task.cancel()
+            }
+        }
+    }
+
+    public func cancel(_ responseID: String) async throws -> OpenAIResponse {
+        guard !responseID.isEmpty else {
+            throw OpenAIResponseError.missingResponseID
+        }
+
+        let response = try await client.send(
+            method: "POST",
+            path: "\(responseBasePath(responseID))/cancel"
+        )
+        return try JSONDecoder().decode(OpenAIResponse.self, from: response.body)
+    }
+
+    public func delete(_ responseID: String) async throws {
+        guard !responseID.isEmpty else {
+            throw OpenAIResponseError.missingResponseID
+        }
+
+        _ = try await client.send(
+            method: "DELETE",
+            path: responseBasePath(responseID),
+            accept: "*/*"
+        )
+    }
+
+    private func responsePath(
+        _ responseID: String,
+        query: OpenAIResponseGetRequest,
+        stream: Bool = false
+    ) -> String {
+        var queryItems = query.queryItems
+        if stream {
+            queryItems.append(URLQueryItem(name: "stream", value: "true"))
+        }
+
+        guard !queryItems.isEmpty else {
+            return responseBasePath(responseID)
+        }
+
+        var components = URLComponents()
+        components.queryItems = queryItems
+        let query = components.percentEncodedQuery ?? ""
+        return "\(responseBasePath(responseID))?\(query)"
+    }
+
+    private func responseBasePath(_ responseID: String) -> String {
+        "responses/\(Self.percentEncodedPathSegment(responseID))"
+    }
+
+    private static func percentEncodedPathSegment(_ segment: String) -> String {
+        var allowed = CharacterSet.urlPathAllowed
+        allowed.remove(charactersIn: "/?#%")
+        return segment.addingPercentEncoding(withAllowedCharacters: allowed) ?? segment
+    }
 }
 
 private struct OpenAIResponseCreateStreamingRequest: Encodable {
@@ -69,6 +180,57 @@ private struct OpenAIResponseCreateStreamingRequest: Encodable {
         case input
         case stream
     }
+}
+
+public struct OpenAIResponseGetRequest: Sendable, Equatable {
+    public let include: [OpenAIResponseIncludable]
+    public let includeObfuscation: Bool?
+    public let startingAfter: Int64?
+
+    public init(
+        include: [OpenAIResponseIncludable] = [],
+        includeObfuscation: Bool? = nil,
+        startingAfter: Int64? = nil
+    ) {
+        self.include = include
+        self.includeObfuscation = includeObfuscation
+        self.startingAfter = startingAfter
+    }
+
+    internal var queryItems: [URLQueryItem] {
+        var items = include.map { URLQueryItem(name: "include[]", value: $0.rawValue) }
+
+        if let includeObfuscation {
+            items.append(URLQueryItem(name: "include_obfuscation", value: includeObfuscation ? "true" : "false"))
+        }
+
+        if let startingAfter {
+            items.append(URLQueryItem(name: "starting_after", value: String(startingAfter)))
+        }
+
+        return items
+    }
+}
+
+public struct OpenAIResponseIncludable: RawRepresentable, Sendable, Equatable, Hashable, ExpressibleByStringLiteral {
+    public let rawValue: String
+
+    public init(rawValue: String) {
+        self.rawValue = rawValue
+    }
+
+    public init(stringLiteral value: String) {
+        self.rawValue = value
+    }
+
+    public static let fileSearchCallResults = Self(rawValue: "file_search_call.results")
+    public static let webSearchCallResults = Self(rawValue: "web_search_call.results")
+    public static let webSearchCallActionSources = Self(rawValue: "web_search_call.action.sources")
+    public static let messageInputImageImageURL = Self(rawValue: "message.input_image.image_url")
+    public static let computerCallOutputOutputImageURL = Self(rawValue: "computer_call_output.output.image_url")
+    public static let codeInterpreterCallOutputs = Self(rawValue: "code_interpreter_call.outputs")
+    public static let reasoningEncryptedContent = Self(rawValue: "reasoning.encrypted_content")
+    public static let messageOutputTextLogprobs = Self(rawValue: "message.output_text.logprobs")
 }
 
 public struct OpenAIResponseStreamEvent: Decodable, Sendable, Equatable {
