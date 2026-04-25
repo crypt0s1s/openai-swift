@@ -10,6 +10,10 @@ public enum OpenAIResponseError: Error, Sendable, Equatable {
     case missingResponseID
 }
 
+public enum OpenAIModelError: Error, Sendable, Equatable {
+    case missingModelID
+}
+
 public struct OpenAIError: Error, Decodable, Sendable, Equatable {
     public let message: String
     public let type: String?

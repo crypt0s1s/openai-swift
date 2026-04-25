@@ -155,13 +155,7 @@ public struct OpenAIResponsesEndpoint: Sendable {
     }
 
     private func responseBasePath(_ responseID: String) -> String {
-        "responses/\(Self.percentEncodedPathSegment(responseID))"
-    }
-
-    private static func percentEncodedPathSegment(_ segment: String) -> String {
-        var allowed = CharacterSet.urlPathAllowed
-        allowed.remove(charactersIn: "/?#%")
-        return segment.addingPercentEncoding(withAllowedCharacters: allowed) ?? segment
+        "responses/\(percentEncodedOpenAIPathSegment(responseID))"
     }
 }
 
