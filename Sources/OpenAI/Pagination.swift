@@ -4,6 +4,18 @@ public protocol OpenAIIdentifiablePageItem: Sendable {
     var id: String { get }
 }
 
+public struct OpenAIPage<Item: Decodable & Sendable>: Decodable, Sendable {
+    public let object: String?
+    public let data: [Item]
+
+    public init(object: String? = nil, data: [Item]) {
+        self.object = object
+        self.data = data
+    }
+}
+
+extension OpenAIPage: Equatable where Item: Equatable {}
+
 public struct OpenAICursorPage<Item: Decodable & Sendable>: Decodable, Sendable {
     public let object: String?
     public let data: [Item]
