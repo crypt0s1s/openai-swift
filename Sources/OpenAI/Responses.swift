@@ -204,7 +204,7 @@ public struct OpenAIResponseGetRequest: Sendable, Equatable {
     }
 }
 
-public struct OpenAIResponseIncludable: RawRepresentable, Sendable, Equatable, Hashable, ExpressibleByStringLiteral {
+public struct OpenAIResponseIncludable: RawRepresentable, Encodable, Sendable, Equatable, Hashable, ExpressibleByStringLiteral {
     public let rawValue: String
 
     public init(rawValue: String) {
@@ -213,6 +213,11 @@ public struct OpenAIResponseIncludable: RawRepresentable, Sendable, Equatable, H
 
     public init(stringLiteral value: String) {
         self.rawValue = value
+    }
+
+    public func encode(to encoder: any Encoder) throws {
+        var container = encoder.singleValueContainer()
+        try container.encode(rawValue)
     }
 
     public static let fileSearchCallResults = Self(rawValue: "file_search_call.results")
@@ -362,6 +367,7 @@ public struct OpenAIResponseCreateRequest: Encodable, Sendable, Equatable {
     public let previousResponseID: String?
     public let conversation: String?
     public let tools: [OpenAIResponseTool]
+    public let include: [OpenAIResponseIncludable]
     public let toolChoice: OpenAIResponseToolChoice?
     public let text: OpenAIResponseTextConfig?
     public let maxOutputTokens: Int?
@@ -378,6 +384,7 @@ public struct OpenAIResponseCreateRequest: Encodable, Sendable, Equatable {
         previousResponseID: String? = nil,
         conversation: String? = nil,
         tools: [OpenAIResponseTool] = [],
+        include: [OpenAIResponseIncludable] = [],
         toolChoice: OpenAIResponseToolChoice? = nil,
         text: OpenAIResponseTextConfig? = nil,
         maxOutputTokens: Int? = nil,
@@ -393,6 +400,7 @@ public struct OpenAIResponseCreateRequest: Encodable, Sendable, Equatable {
         self.previousResponseID = previousResponseID
         self.conversation = conversation
         self.tools = tools
+        self.include = include
         self.toolChoice = toolChoice
         self.text = text
         self.maxOutputTokens = maxOutputTokens
@@ -410,6 +418,7 @@ public struct OpenAIResponseCreateRequest: Encodable, Sendable, Equatable {
         previousResponseID: String? = nil,
         conversation: String? = nil,
         tools: [OpenAIResponseTool] = [],
+        include: [OpenAIResponseIncludable] = [],
         toolChoice: OpenAIResponseToolChoice? = nil,
         text: OpenAIResponseTextConfig? = nil,
         maxOutputTokens: Int? = nil,
@@ -426,6 +435,7 @@ public struct OpenAIResponseCreateRequest: Encodable, Sendable, Equatable {
             previousResponseID: previousResponseID,
             conversation: conversation,
             tools: tools,
+            include: include,
             toolChoice: toolChoice,
             text: text,
             maxOutputTokens: maxOutputTokens,
@@ -444,6 +454,7 @@ public struct OpenAIResponseCreateRequest: Encodable, Sendable, Equatable {
         previousResponseID: String? = nil,
         conversation: String? = nil,
         tools: [OpenAIResponseTool] = [],
+        include: [OpenAIResponseIncludable] = [],
         toolChoice: OpenAIResponseToolChoice? = nil,
         text: OpenAIResponseTextConfig? = nil,
         maxOutputTokens: Int? = nil,
@@ -460,6 +471,7 @@ public struct OpenAIResponseCreateRequest: Encodable, Sendable, Equatable {
             previousResponseID: previousResponseID,
             conversation: conversation,
             tools: tools,
+            include: include,
             toolChoice: toolChoice,
             text: text,
             maxOutputTokens: maxOutputTokens,
@@ -485,6 +497,9 @@ public struct OpenAIResponseCreateRequest: Encodable, Sendable, Equatable {
         if !tools.isEmpty {
             try container.encode(tools, forKey: .tools)
         }
+        if !include.isEmpty {
+            try container.encode(include, forKey: .include)
+        }
         try container.encodeIfPresent(toolChoice, forKey: .toolChoice)
         try container.encodeIfPresent(text, forKey: .text)
         try container.encodeIfPresent(maxOutputTokens, forKey: .maxOutputTokens)
@@ -502,6 +517,7 @@ public struct OpenAIResponseCreateRequest: Encodable, Sendable, Equatable {
         case previousResponseID = "previous_response_id"
         case conversation
         case tools
+        case include
         case toolChoice = "tool_choice"
         case text
         case maxOutputTokens = "max_output_tokens"

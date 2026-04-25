@@ -120,6 +120,28 @@ struct OpenAIResponsesTests {
     }
 
     @Test
+    func responsesCreateEncodesInclude() async throws {
+        let transport = FakeOpenAITransport()
+        transport.enqueueResponse(successResponse())
+        let client = OpenAIClient(apiKey: "key", transport: transport)
+
+        _ = try await client.responses.create(OpenAIResponseCreateRequest(
+            model: "gpt-4.1-mini",
+            input: "Hello",
+            include: [
+                .fileSearchCallResults,
+                "future_include.value",
+            ]
+        ))
+
+        let object = try requestObject(from: transport)
+        #expect(object["include"] as? [String] == [
+            "file_search_call.results",
+            "future_include.value",
+        ])
+    }
+
+    @Test
     func functionToolSchemaEncodesWithIntegerFidelity() async throws {
         let transport = FakeOpenAITransport()
         transport.enqueueResponse(successResponse())
