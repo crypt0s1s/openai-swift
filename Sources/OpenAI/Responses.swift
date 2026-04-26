@@ -368,6 +368,7 @@ public struct OpenAIResponseCreateRequest: Encodable, Sendable, Equatable {
     public let previousResponseID: String?
     public let conversation: String?
     public let tools: [OpenAIResponseTool]
+    public let includeEmptyTools: Bool
     public let include: [OpenAIResponseIncludable]
     public let toolChoice: OpenAIResponseToolChoice?
     public let text: OpenAIResponseTextConfig?
@@ -386,6 +387,7 @@ public struct OpenAIResponseCreateRequest: Encodable, Sendable, Equatable {
         previousResponseID: String? = nil,
         conversation: String? = nil,
         tools: [OpenAIResponseTool] = [],
+        includeEmptyTools: Bool = false,
         include: [OpenAIResponseIncludable] = [],
         toolChoice: OpenAIResponseToolChoice? = nil,
         text: OpenAIResponseTextConfig? = nil,
@@ -403,6 +405,7 @@ public struct OpenAIResponseCreateRequest: Encodable, Sendable, Equatable {
         self.previousResponseID = previousResponseID
         self.conversation = conversation
         self.tools = tools
+        self.includeEmptyTools = includeEmptyTools
         self.include = include
         self.toolChoice = toolChoice
         self.text = text
@@ -422,6 +425,7 @@ public struct OpenAIResponseCreateRequest: Encodable, Sendable, Equatable {
         previousResponseID: String? = nil,
         conversation: String? = nil,
         tools: [OpenAIResponseTool] = [],
+        includeEmptyTools: Bool = false,
         include: [OpenAIResponseIncludable] = [],
         toolChoice: OpenAIResponseToolChoice? = nil,
         text: OpenAIResponseTextConfig? = nil,
@@ -440,6 +444,7 @@ public struct OpenAIResponseCreateRequest: Encodable, Sendable, Equatable {
             previousResponseID: previousResponseID,
             conversation: conversation,
             tools: tools,
+            includeEmptyTools: includeEmptyTools,
             include: include,
             toolChoice: toolChoice,
             text: text,
@@ -460,6 +465,7 @@ public struct OpenAIResponseCreateRequest: Encodable, Sendable, Equatable {
         previousResponseID: String? = nil,
         conversation: String? = nil,
         tools: [OpenAIResponseTool] = [],
+        includeEmptyTools: Bool = false,
         include: [OpenAIResponseIncludable] = [],
         toolChoice: OpenAIResponseToolChoice? = nil,
         text: OpenAIResponseTextConfig? = nil,
@@ -478,6 +484,7 @@ public struct OpenAIResponseCreateRequest: Encodable, Sendable, Equatable {
             previousResponseID: previousResponseID,
             conversation: conversation,
             tools: tools,
+            includeEmptyTools: includeEmptyTools,
             include: include,
             toolChoice: toolChoice,
             text: text,
@@ -502,15 +509,13 @@ public struct OpenAIResponseCreateRequest: Encodable, Sendable, Equatable {
         try container.encodeIfPresent(prompt, forKey: .prompt)
         try container.encodeIfPresent(previousResponseID, forKey: .previousResponseID)
         try container.encodeIfPresent(conversation, forKey: .conversation)
-        if !tools.isEmpty {
+        if !tools.isEmpty || includeEmptyTools {
             try container.encode(tools, forKey: .tools)
         }
         if !include.isEmpty {
             try container.encode(include, forKey: .include)
         }
-        if shouldEncodeToolChoice {
-            try container.encodeIfPresent(toolChoice, forKey: .toolChoice)
-        }
+        try container.encodeIfPresent(toolChoice, forKey: .toolChoice)
         try container.encodeIfPresent(text, forKey: .text)
         try container.encodeIfPresent(maxOutputTokens, forKey: .maxOutputTokens)
         try container.encodeIfPresent(parallelToolCalls, forKey: .parallelToolCalls)
@@ -540,18 +545,6 @@ public struct OpenAIResponseCreateRequest: Encodable, Sendable, Equatable {
         case stream
     }
 
-    private var shouldEncodeToolChoice: Bool {
-        guard prompt != nil, tools.isEmpty else {
-            return true
-        }
-
-        switch toolChoice {
-        case .function, .hosted, .mcp:
-            return false
-        case nil, .some(.auto), .some(.none), .some(.required):
-            return true
-        }
-    }
 }
 
 public struct OpenAIResponsePrompt: Encodable, Sendable, Equatable {

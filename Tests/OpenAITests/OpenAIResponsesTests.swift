@@ -569,7 +569,39 @@ struct OpenAIResponsesTests {
     }
 
     @Test
-    func promptOwnedHostedToolChoiceOmitsObjectChoiceWithoutLocalTools() async throws {
+    func emptyToolsOmitByDefault() async throws {
+        let transport = FakeOpenAITransport()
+        transport.enqueueResponse(successResponse())
+        let client = OpenAIClient(apiKey: "key", transport: transport)
+
+        _ = try await client.responses.create(OpenAIResponseCreateRequest(
+            input: "Hello",
+            tools: []
+        ))
+
+        let object = try requestObject(from: transport)
+        #expect(object["tools"] == nil)
+    }
+
+    @Test
+    func emptyToolsCanBeIncludedWhenRequested() async throws {
+        let transport = FakeOpenAITransport()
+        transport.enqueueResponse(successResponse())
+        let client = OpenAIClient(apiKey: "key", transport: transport)
+
+        _ = try await client.responses.create(OpenAIResponseCreateRequest(
+            input: "Hello",
+            tools: [],
+            includeEmptyTools: true
+        ))
+
+        let object = try requestObject(from: transport)
+        let tools = try #require(object["tools"] as? [Any])
+        #expect(tools.isEmpty)
+    }
+
+    @Test
+    func promptOwnedHostedToolChoicePreservesObjectChoiceWithoutLocalTools() async throws {
         let transport = FakeOpenAITransport()
         transport.enqueueResponse(successResponse())
         let client = OpenAIClient(apiKey: "key", transport: transport)
@@ -581,7 +613,8 @@ struct OpenAIResponsesTests {
         ))
 
         let object = try requestObject(from: transport)
-        #expect(object["tool_choice"] == nil)
+        let toolChoice = try #require(object["tool_choice"] as? [String: Any])
+        #expect(toolChoice["type"] as? String == "file_search")
     }
 
     @Test
