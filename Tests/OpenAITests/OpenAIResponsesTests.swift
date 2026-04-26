@@ -172,7 +172,10 @@ struct OpenAIResponsesTests {
             maxToolCalls: 2,
             temperature: 0.25,
             topP: 0.9,
-            store: false
+            store: false,
+            truncation: .auto,
+            reasoning: OpenAIResponseReasoning(effort: .minimal, summary: .concise),
+            metadata: ["trace_id": "trace_123"]
         ))
 
         let object = try requestObject(from: transport)
@@ -185,6 +188,11 @@ struct OpenAIResponsesTests {
         #expect(object["temperature"] as? Double == 0.25)
         #expect(object["top_p"] as? Double == 0.9)
         #expect(object["store"] as? Bool == false)
+        #expect(object["truncation"] as? String == "auto")
+        let reasoning = try #require(object["reasoning"] as? [String: Any])
+        #expect(reasoning["effort"] as? String == "minimal")
+        #expect(reasoning["summary"] as? String == "concise")
+        #expect(object["metadata"] as? [String: String] == ["trace_id": "trace_123"])
         #expect(object["tools"] == nil)
     }
 

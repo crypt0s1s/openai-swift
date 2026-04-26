@@ -378,6 +378,9 @@ public struct OpenAIResponseCreateRequest: Encodable, Sendable, Equatable {
     public let temperature: Double?
     public let topP: Double?
     public let store: Bool?
+    public let truncation: OpenAIResponseTruncation?
+    public let reasoning: OpenAIResponseReasoning?
+    public let metadata: [String: String]?
 
     public init(
         model: String? = nil,
@@ -396,7 +399,10 @@ public struct OpenAIResponseCreateRequest: Encodable, Sendable, Equatable {
         maxToolCalls: Int? = nil,
         temperature: Double? = nil,
         topP: Double? = nil,
-        store: Bool? = nil
+        store: Bool? = nil,
+        truncation: OpenAIResponseTruncation? = nil,
+        reasoning: OpenAIResponseReasoning? = nil,
+        metadata: [String: String]? = nil
     ) {
         self.model = model
         self.input = input
@@ -415,6 +421,9 @@ public struct OpenAIResponseCreateRequest: Encodable, Sendable, Equatable {
         self.temperature = temperature
         self.topP = topP
         self.store = store
+        self.truncation = truncation
+        self.reasoning = reasoning
+        self.metadata = metadata
     }
 
     public init(
@@ -434,7 +443,10 @@ public struct OpenAIResponseCreateRequest: Encodable, Sendable, Equatable {
         maxToolCalls: Int? = nil,
         temperature: Double? = nil,
         topP: Double? = nil,
-        store: Bool? = nil
+        store: Bool? = nil,
+        truncation: OpenAIResponseTruncation? = nil,
+        reasoning: OpenAIResponseReasoning? = nil,
+        metadata: [String: String]? = nil
     ) {
         self.init(
             model: model,
@@ -453,7 +465,10 @@ public struct OpenAIResponseCreateRequest: Encodable, Sendable, Equatable {
             maxToolCalls: maxToolCalls,
             temperature: temperature,
             topP: topP,
-            store: store
+            store: store,
+            truncation: truncation,
+            reasoning: reasoning,
+            metadata: metadata
         )
     }
 
@@ -474,7 +489,10 @@ public struct OpenAIResponseCreateRequest: Encodable, Sendable, Equatable {
         maxToolCalls: Int? = nil,
         temperature: Double? = nil,
         topP: Double? = nil,
-        store: Bool? = nil
+        store: Bool? = nil,
+        truncation: OpenAIResponseTruncation? = nil,
+        reasoning: OpenAIResponseReasoning? = nil,
+        metadata: [String: String]? = nil
     ) {
         self.init(
             model: model,
@@ -493,7 +511,10 @@ public struct OpenAIResponseCreateRequest: Encodable, Sendable, Equatable {
             maxToolCalls: maxToolCalls,
             temperature: temperature,
             topP: topP,
-            store: store
+            store: store,
+            truncation: truncation,
+            reasoning: reasoning,
+            metadata: metadata
         )
     }
 
@@ -523,6 +544,9 @@ public struct OpenAIResponseCreateRequest: Encodable, Sendable, Equatable {
         try container.encodeIfPresent(temperature, forKey: .temperature)
         try container.encodeIfPresent(topP, forKey: .topP)
         try container.encodeIfPresent(store, forKey: .store)
+        try container.encodeIfPresent(truncation, forKey: .truncation)
+        try container.encodeIfPresent(reasoning, forKey: .reasoning)
+        try container.encodeIfPresent(metadata, forKey: .metadata)
     }
 
     fileprivate enum CodingKeys: String, CodingKey {
@@ -542,9 +566,90 @@ public struct OpenAIResponseCreateRequest: Encodable, Sendable, Equatable {
         case temperature
         case topP = "top_p"
         case store
+        case truncation
+        case reasoning
+        case metadata
         case stream
     }
 
+}
+
+public struct OpenAIResponseTruncation: RawRepresentable, Encodable, Sendable, Equatable, Hashable, ExpressibleByStringLiteral {
+    public let rawValue: String
+
+    public init(rawValue: String) {
+        self.rawValue = rawValue
+    }
+
+    public init(stringLiteral value: String) {
+        rawValue = value
+    }
+
+    public func encode(to encoder: any Encoder) throws {
+        var container = encoder.singleValueContainer()
+        try container.encode(rawValue)
+    }
+
+    public static let auto = Self(rawValue: "auto")
+    public static let disabled = Self(rawValue: "disabled")
+}
+
+public struct OpenAIResponseReasoning: Encodable, Sendable, Equatable, Hashable {
+    public let effort: OpenAIResponseReasoningEffort?
+    public let summary: OpenAIResponseReasoningSummary?
+
+    public init(
+        effort: OpenAIResponseReasoningEffort? = nil,
+        summary: OpenAIResponseReasoningSummary? = nil
+    ) {
+        self.effort = effort
+        self.summary = summary
+    }
+}
+
+public struct OpenAIResponseReasoningEffort: RawRepresentable, Encodable, Sendable, Equatable, Hashable, ExpressibleByStringLiteral {
+    public let rawValue: String
+
+    public init(rawValue: String) {
+        self.rawValue = rawValue
+    }
+
+    public init(stringLiteral value: String) {
+        rawValue = value
+    }
+
+    public func encode(to encoder: any Encoder) throws {
+        var container = encoder.singleValueContainer()
+        try container.encode(rawValue)
+    }
+
+    public static let none = Self(rawValue: "none")
+    public static let minimal = Self(rawValue: "minimal")
+    public static let low = Self(rawValue: "low")
+    public static let medium = Self(rawValue: "medium")
+    public static let high = Self(rawValue: "high")
+    public static let xhigh = Self(rawValue: "xhigh")
+}
+
+public struct OpenAIResponseReasoningSummary: RawRepresentable, Encodable, Sendable, Equatable, Hashable, ExpressibleByStringLiteral {
+    public let rawValue: String
+
+    public init(rawValue: String) {
+        self.rawValue = rawValue
+    }
+
+    public init(stringLiteral value: String) {
+        rawValue = value
+    }
+
+    public func encode(to encoder: any Encoder) throws {
+        var container = encoder.singleValueContainer()
+        try container.encode(rawValue)
+    }
+
+    public static let auto = Self(rawValue: "auto")
+    public static let concise = Self(rawValue: "concise")
+    public static let detailed = Self(rawValue: "detailed")
 }
 
 public struct OpenAIResponsePrompt: Encodable, Sendable, Equatable {
@@ -1602,6 +1707,11 @@ public struct OpenAIResponseTextVerbosity: RawRepresentable, Encodable, Sendable
 
     public init(stringLiteral value: String) {
         self.rawValue = value
+    }
+
+    public func encode(to encoder: any Encoder) throws {
+        var container = encoder.singleValueContainer()
+        try container.encode(rawValue)
     }
 
     public static let low = Self(rawValue: "low")
