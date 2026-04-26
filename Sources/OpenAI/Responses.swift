@@ -546,7 +546,7 @@ public struct OpenAIResponseCreateRequest: Encodable, Sendable, Equatable {
         }
 
         switch toolChoice {
-        case .function, .hosted:
+        case .function, .hosted, .mcp:
             return false
         case nil, .some(.auto), .some(.none), .some(.required):
             return true
@@ -1430,6 +1430,7 @@ public enum OpenAIResponseToolChoice: Encodable, Sendable, Equatable {
     case required
     case function(name: String)
     case hosted(type: OpenAIResponseHostedToolChoiceType)
+    case mcp(serverLabel: String, name: String? = nil)
 
     public func encode(to encoder: any Encoder) throws {
         switch self {
@@ -1449,12 +1450,18 @@ public enum OpenAIResponseToolChoice: Encodable, Sendable, Equatable {
         case let .hosted(type):
             var container = encoder.container(keyedBy: CodingKeys.self)
             try container.encode(type, forKey: .type)
+        case let .mcp(serverLabel, name):
+            var container = encoder.container(keyedBy: CodingKeys.self)
+            try container.encode("mcp", forKey: .type)
+            try container.encode(serverLabel, forKey: .serverLabel)
+            try container.encodeIfPresent(name, forKey: .name)
         }
     }
 
     private enum CodingKeys: String, CodingKey {
         case type
         case name
+        case serverLabel = "server_label"
     }
 }
 
@@ -1626,6 +1633,9 @@ public struct OpenAIResponseOutputItem: Decodable, Sendable, Equatable {
     public let id: String?
     public let type: String?
     public let status: String?
+    public let serverLabel: String?
+    public let approvalRequestID: String?
+    public let error: String?
     public let role: String?
     public let content: [OpenAIResponseContent]?
     public let arguments: String?
@@ -1642,6 +1652,9 @@ public struct OpenAIResponseOutputItem: Decodable, Sendable, Equatable {
         case id
         case type
         case status
+        case serverLabel = "server_label"
+        case approvalRequestID = "approval_request_id"
+        case error
         case role
         case content
         case arguments

@@ -546,6 +546,29 @@ struct OpenAIResponsesTests {
     }
 
     @Test
+    func mcpToolChoiceEncodesServerLabelOnlyObjectForm() throws {
+        let object = try encodedJSONObject(OpenAIResponseToolChoice.mcp(serverLabel: "deepwiki"))
+
+        #expect(object.keys.sorted() == ["server_label", "type"])
+        #expect(object["type"] as? String == "mcp")
+        #expect(object["server_label"] as? String == "deepwiki")
+        #expect(object["name"] == nil)
+    }
+
+    @Test
+    func mcpToolChoiceEncodesServerLabelAndNameObjectForm() throws {
+        let object = try encodedJSONObject(OpenAIResponseToolChoice.mcp(
+            serverLabel: "deepwiki",
+            name: "search"
+        ))
+
+        #expect(object.keys.sorted() == ["name", "server_label", "type"])
+        #expect(object["type"] as? String == "mcp")
+        #expect(object["server_label"] as? String == "deepwiki")
+        #expect(object["name"] as? String == "search")
+    }
+
+    @Test
     func promptOwnedHostedToolChoiceOmitsObjectChoiceWithoutLocalTools() async throws {
         let transport = FakeOpenAITransport()
         transport.enqueueResponse(successResponse())
@@ -1571,7 +1594,11 @@ struct OpenAIResponsesTests {
               "id": "mcp_123",
               "type": "mcp_call",
               "status": "completed",
-              "output": "metadata"
+              "server_label": "deepwiki",
+              "name": "search",
+              "arguments": "{\\"query\\":\\"agents\\"}",
+              "output": "metadata",
+              "error": "tool failed"
             }
           ]
         }
@@ -1581,8 +1608,66 @@ struct OpenAIResponsesTests {
         #expect(item.id == "mcp_123")
         #expect(item.type == "mcp_call")
         #expect(item.status == "completed")
+        #expect(item.serverLabel == "deepwiki")
+        #expect(item.name == "search")
+        #expect(item.arguments == #"{"query":"agents"}"#)
         #expect(item.output == "metadata")
+        #expect(item.error == "tool failed")
         #expect(item.result == nil)
+    }
+
+    @Test
+    func mcpListToolsOutputItemDecodesMetadata() throws {
+        let response = try JSONDecoder().decode(OpenAIResponse.self, from: Data("""
+        {
+          "id": "resp_123",
+          "output": [
+            {
+              "id": "mcp_list_123",
+              "type": "mcp_list_tools",
+              "status": "completed",
+              "server_label": "deepwiki",
+              "output": "tools"
+            }
+          ]
+        }
+        """.utf8))
+
+        let item = try #require(response.output?.first)
+        #expect(item.id == "mcp_list_123")
+        #expect(item.type == "mcp_list_tools")
+        #expect(item.status == "completed")
+        #expect(item.serverLabel == "deepwiki")
+        #expect(item.output == "tools")
+    }
+
+    @Test
+    func mcpApprovalRequestOutputItemDecodesMetadata() throws {
+        let response = try JSONDecoder().decode(OpenAIResponse.self, from: Data("""
+        {
+          "id": "resp_123",
+          "output": [
+            {
+              "id": "mcp_approval_123",
+              "type": "mcp_approval_request",
+              "status": "in_progress",
+              "approval_request_id": "approval_123",
+              "server_label": "deepwiki",
+              "name": "write_file",
+              "arguments": "{\\"path\\":\\"README.md\\"}"
+            }
+          ]
+        }
+        """.utf8))
+
+        let item = try #require(response.output?.first)
+        #expect(item.id == "mcp_approval_123")
+        #expect(item.type == "mcp_approval_request")
+        #expect(item.status == "in_progress")
+        #expect(item.approvalRequestID == "approval_123")
+        #expect(item.serverLabel == "deepwiki")
+        #expect(item.name == "write_file")
+        #expect(item.arguments == #"{"path":"README.md"}"#)
     }
 
     @Test
