@@ -361,7 +361,7 @@ public struct OpenAIResponseStreamError: Error, Sendable, Equatable {
 }
 
 public struct OpenAIResponseCreateRequest: Encodable, Sendable, Equatable {
-    public let model: String
+    public let model: String?
     public let input: OpenAIResponseInput
     public let instructions: String?
     public let prompt: OpenAIResponsePrompt?
@@ -379,7 +379,7 @@ public struct OpenAIResponseCreateRequest: Encodable, Sendable, Equatable {
     public let store: Bool?
 
     public init(
-        model: String,
+        model: String? = nil,
         input: OpenAIResponseInput,
         instructions: String? = nil,
         prompt: OpenAIResponsePrompt? = nil,
@@ -415,7 +415,7 @@ public struct OpenAIResponseCreateRequest: Encodable, Sendable, Equatable {
     }
 
     public init(
-        model: String,
+        model: String? = nil,
         input: String,
         instructions: String? = nil,
         prompt: OpenAIResponsePrompt? = nil,
@@ -453,7 +453,7 @@ public struct OpenAIResponseCreateRequest: Encodable, Sendable, Equatable {
     }
 
     public init(
-        model: String,
+        model: String? = nil,
         input: [OpenAIResponseInputMessage],
         instructions: String? = nil,
         prompt: OpenAIResponsePrompt? = nil,
@@ -496,7 +496,7 @@ public struct OpenAIResponseCreateRequest: Encodable, Sendable, Equatable {
     }
 
     fileprivate func encodeFields(to container: inout KeyedEncodingContainer<CodingKeys>) throws {
-        try container.encode(model, forKey: .model)
+        try container.encodeIfPresent(model, forKey: .model)
         try container.encode(input, forKey: .input)
         try container.encodeIfPresent(instructions, forKey: .instructions)
         try container.encodeIfPresent(prompt, forKey: .prompt)
@@ -508,7 +508,9 @@ public struct OpenAIResponseCreateRequest: Encodable, Sendable, Equatable {
         if !include.isEmpty {
             try container.encode(include, forKey: .include)
         }
-        try container.encodeIfPresent(toolChoice, forKey: .toolChoice)
+        if shouldEncodeToolChoice {
+            try container.encodeIfPresent(toolChoice, forKey: .toolChoice)
+        }
         try container.encodeIfPresent(text, forKey: .text)
         try container.encodeIfPresent(maxOutputTokens, forKey: .maxOutputTokens)
         try container.encodeIfPresent(parallelToolCalls, forKey: .parallelToolCalls)
@@ -537,17 +539,30 @@ public struct OpenAIResponseCreateRequest: Encodable, Sendable, Equatable {
         case store
         case stream
     }
+
+    private var shouldEncodeToolChoice: Bool {
+        guard prompt != nil, tools.isEmpty else {
+            return true
+        }
+
+        switch toolChoice {
+        case .function, .hosted:
+            return false
+        case nil, .some(.auto), .some(.none), .some(.required):
+            return true
+        }
+    }
 }
 
 public struct OpenAIResponsePrompt: Encodable, Sendable, Equatable {
     public let id: String
     public let version: String?
-    public let variables: [String: String]
+    public let variables: [String: OpenAIResponsePromptVariable]
 
     public init(
         id: String,
         version: String? = nil,
-        variables: [String: String] = [:]
+        variables: [String: OpenAIResponsePromptVariable] = [:]
     ) {
         self.id = id
         self.version = version
@@ -567,6 +582,37 @@ public struct OpenAIResponsePrompt: Encodable, Sendable, Equatable {
         case id
         case version
         case variables
+    }
+}
+
+public enum OpenAIResponsePromptVariable: Encodable, Sendable, Equatable, ExpressibleByStringLiteral {
+    case string(String)
+    case inputContent(OpenAIResponseInputContent)
+
+    public init(stringLiteral value: String) {
+        self = .string(value)
+    }
+
+    public static func inputText(_ text: String) -> Self {
+        .inputContent(.inputText(text))
+    }
+
+    public static func inputImage(_ content: OpenAIResponseInputImageContent) -> Self {
+        .inputContent(.inputImage(content))
+    }
+
+    public static func inputFile(_ content: OpenAIResponseInputFileContent) -> Self {
+        .inputContent(.inputFile(content))
+    }
+
+    public func encode(to encoder: any Encoder) throws {
+        switch self {
+        case let .string(value):
+            var container = encoder.singleValueContainer()
+            try container.encode(value)
+        case let .inputContent(content):
+            try content.encode(to: encoder)
+        }
     }
 }
 
@@ -693,17 +739,20 @@ public struct OpenAIResponseInputFileContent: Encodable, Sendable, Equatable {
     public let fileData: String?
     public let fileURL: String?
     public let filename: String?
+    public let detail: String?
 
     public init(
         fileID: String? = nil,
         fileData: String? = nil,
         fileURL: String? = nil,
-        filename: String? = nil
+        filename: String? = nil,
+        detail: String? = nil
     ) {
         self.fileID = fileID
         self.fileData = fileData
         self.fileURL = fileURL
         self.filename = filename
+        self.detail = detail
     }
 
     private enum CodingKeys: String, CodingKey {
@@ -712,6 +761,7 @@ public struct OpenAIResponseInputFileContent: Encodable, Sendable, Equatable {
         case fileData = "file_data"
         case fileURL = "file_url"
         case filename
+        case detail
     }
 
     public func encode(to encoder: any Encoder) throws {
@@ -721,6 +771,7 @@ public struct OpenAIResponseInputFileContent: Encodable, Sendable, Equatable {
         try container.encodeIfPresent(fileData, forKey: .fileData)
         try container.encodeIfPresent(fileURL, forKey: .fileURL)
         try container.encodeIfPresent(filename, forKey: .filename)
+        try container.encodeIfPresent(detail, forKey: .detail)
     }
 }
 

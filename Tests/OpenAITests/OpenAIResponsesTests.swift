@@ -92,14 +92,14 @@ struct OpenAIResponsesTests {
         let transport = FakeOpenAITransport()
         transport.enqueueResponse(successResponse())
         let client = OpenAIClient(apiKey: "key", transport: transport)
+        let variables: [String: OpenAIResponsePromptVariable] = ["city": "Sydney"]
 
         _ = try await client.responses.create(OpenAIResponseCreateRequest(
-            model: "gpt-4.1-mini",
             input: "Hello",
             prompt: OpenAIResponsePrompt(
                 id: "pmpt_123",
                 version: "1",
-                variables: ["city": "Sydney"]
+                variables: variables
             )
         ))
 
@@ -108,6 +108,51 @@ struct OpenAIResponsesTests {
         #expect(prompt["id"] as? String == "pmpt_123")
         #expect(prompt["version"] as? String == "1")
         #expect(prompt["variables"] as? [String: String] == ["city": "Sydney"])
+        #expect(object["model"] == nil)
+    }
+
+    @Test
+    func responsesCreateEncodesPromptVariablesAsStringsAndInputContent() async throws {
+        let transport = FakeOpenAITransport()
+        transport.enqueueResponse(successResponse())
+        let client = OpenAIClient(apiKey: "key", transport: transport)
+
+        _ = try await client.responses.create(OpenAIResponseCreateRequest(
+            input: "Hello",
+            prompt: OpenAIResponsePrompt(
+                id: "pmpt_123",
+                variables: [
+                    "city": "Sydney",
+                    "summary": .inputText("Summarize this."),
+                    "image": .inputImage(OpenAIResponseInputImageContent(
+                        imageURL: "https://example.com/image.png",
+                        detail: "high"
+                    )),
+                    "file": .inputFile(OpenAIResponseInputFileContent(
+                        fileID: "file_doc",
+                        filename: "file.pdf",
+                        detail: "low"
+                    )),
+                ]
+            )
+        ))
+
+        let object = try requestObject(from: transport)
+        let prompt = try #require(object["prompt"] as? [String: Any])
+        let variables = try #require(prompt["variables"] as? [String: Any])
+        #expect(variables["city"] as? String == "Sydney")
+        let text = try #require(variables["summary"] as? [String: Any])
+        #expect(text["type"] as? String == "input_text")
+        #expect(text["text"] as? String == "Summarize this.")
+        let image = try #require(variables["image"] as? [String: Any])
+        #expect(image["type"] as? String == "input_image")
+        #expect(image["image_url"] as? String == "https://example.com/image.png")
+        #expect(image["detail"] as? String == "high")
+        let file = try #require(variables["file"] as? [String: Any])
+        #expect(file["type"] as? String == "input_file")
+        #expect(file["file_id"] as? String == "file_doc")
+        #expect(file["filename"] as? String == "file.pdf")
+        #expect(file["detail"] as? String == "low")
     }
 
     @Test
@@ -498,6 +543,56 @@ struct OpenAIResponsesTests {
 
         #expect(object.keys.sorted() == ["type"])
         #expect(object["type"] as? String == "image_generation")
+    }
+
+    @Test
+    func promptOwnedHostedToolChoiceOmitsObjectChoiceWithoutLocalTools() async throws {
+        let transport = FakeOpenAITransport()
+        transport.enqueueResponse(successResponse())
+        let client = OpenAIClient(apiKey: "key", transport: transport)
+
+        _ = try await client.responses.create(OpenAIResponseCreateRequest(
+            input: "Hello",
+            prompt: OpenAIResponsePrompt(id: "pmpt_123"),
+            toolChoice: .hosted(type: .fileSearch)
+        ))
+
+        let object = try requestObject(from: transport)
+        #expect(object["tool_choice"] == nil)
+    }
+
+    @Test
+    func promptOwnedScalarToolChoiceIsPreserved() async throws {
+        let transport = FakeOpenAITransport()
+        transport.enqueueResponse(successResponse())
+        let client = OpenAIClient(apiKey: "key", transport: transport)
+
+        _ = try await client.responses.create(OpenAIResponseCreateRequest(
+            input: "Hello",
+            prompt: OpenAIResponsePrompt(id: "pmpt_123"),
+            toolChoice: .required
+        ))
+
+        let object = try requestObject(from: transport)
+        #expect(object["tool_choice"] as? String == "required")
+    }
+
+    @Test
+    func promptOwnedHostedToolChoiceIsPreservedWithLocalTools() async throws {
+        let transport = FakeOpenAITransport()
+        transport.enqueueResponse(successResponse())
+        let client = OpenAIClient(apiKey: "key", transport: transport)
+
+        _ = try await client.responses.create(OpenAIResponseCreateRequest(
+            input: "Hello",
+            prompt: OpenAIResponsePrompt(id: "pmpt_123"),
+            tools: [.fileSearch(OpenAIResponseFileSearchTool(vectorStoreIDs: ["vs_123"]))],
+            toolChoice: .hosted(type: .fileSearch)
+        ))
+
+        let object = try requestObject(from: transport)
+        let toolChoice = try #require(object["tool_choice"] as? [String: Any])
+        #expect(toolChoice["type"] as? String == "file_search")
     }
 
     @Test
@@ -1151,7 +1246,8 @@ struct OpenAIResponsesTests {
                         fileID: "file_doc",
                         fileData: "data:application/pdf;base64,abc",
                         fileURL: "https://example.com/file.pdf",
-                        filename: "file.pdf"
+                        filename: "file.pdf",
+                        detail: "low"
                     )),
                 ]),
             ]
@@ -1174,6 +1270,7 @@ struct OpenAIResponsesTests {
         #expect(content[2]["file_data"] as? String == "data:application/pdf;base64,abc")
         #expect(content[2]["file_url"] as? String == "https://example.com/file.pdf")
         #expect(content[2]["filename"] as? String == "file.pdf")
+        #expect(content[2]["detail"] as? String == "low")
     }
 
     @Test
