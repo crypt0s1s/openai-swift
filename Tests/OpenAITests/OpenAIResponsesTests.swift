@@ -778,6 +778,57 @@ struct OpenAIResponsesTests {
     }
 
     @Test
+    func mcpApprovalResponseInputItemEncodesApproveWithoutReason() async throws {
+        let transport = FakeOpenAITransport()
+        transport.enqueueResponse(successResponse())
+        let client = OpenAIClient(apiKey: "key", transport: transport)
+
+        _ = try await client.responses.create(OpenAIResponseCreateRequest(
+            model: "gpt-4.1-mini",
+            input: .items([
+                .mcpApprovalResponse(OpenAIResponseMCPApprovalResponseInputItem(
+                    approvalRequestID: "mcp_approval_123",
+                    approve: true
+                )),
+            ])
+        ))
+
+        let object = try requestObject(from: transport)
+        let input = try #require(object["input"] as? [[String: Any]])
+        #expect(input[0]["type"] as? String == "mcp_approval_response")
+        #expect(input[0]["approval_request_id"] as? String == "mcp_approval_123")
+        #expect(input[0]["approve"] as? Bool == true)
+        #expect(input[0]["reason"] == nil)
+        #expect(input[0]["id"] == nil)
+    }
+
+    @Test
+    func mcpApprovalResponseInputItemEncodesRejectWithReason() async throws {
+        let transport = FakeOpenAITransport()
+        transport.enqueueResponse(successResponse())
+        let client = OpenAIClient(apiKey: "key", transport: transport)
+
+        _ = try await client.responses.create(OpenAIResponseCreateRequest(
+            model: "gpt-4.1-mini",
+            input: .items([
+                .mcpApprovalResponse(OpenAIResponseMCPApprovalResponseInputItem(
+                    approvalRequestID: "mcp_approval_456",
+                    approve: false,
+                    reason: "Needs a narrower query."
+                )),
+            ])
+        ))
+
+        let object = try requestObject(from: transport)
+        let input = try #require(object["input"] as? [[String: Any]])
+        #expect(input[0]["type"] as? String == "mcp_approval_response")
+        #expect(input[0]["approval_request_id"] as? String == "mcp_approval_456")
+        #expect(input[0]["approve"] as? Bool == false)
+        #expect(input[0]["reason"] as? String == "Needs a narrower query.")
+        #expect(input[0]["id"] == nil)
+    }
+
+    @Test
     func responsesCreateStreamingPreservesFullCreateRequestAndAddsStream() async throws {
         let transport = FakeOpenAITransport()
         transport.enqueueStream(chunks: [

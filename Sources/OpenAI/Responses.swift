@@ -772,6 +772,7 @@ public enum OpenAIResponseInputItem: Encodable, Sendable, Equatable {
     case message(OpenAIResponseInputMessage)
     case functionCall(OpenAIResponseFunctionCallInputItem)
     case functionCallOutput(OpenAIResponseFunctionCallOutputInputItem)
+    case mcpApprovalResponse(OpenAIResponseMCPApprovalResponseInputItem)
 
     public func encode(to encoder: any Encoder) throws {
         switch self {
@@ -781,7 +782,36 @@ public enum OpenAIResponseInputItem: Encodable, Sendable, Equatable {
             try call.encode(to: encoder)
         case let .functionCallOutput(output):
             try output.encode(to: encoder)
+        case let .mcpApprovalResponse(response):
+            try response.encode(to: encoder)
         }
+    }
+}
+
+public struct OpenAIResponseMCPApprovalResponseInputItem: Encodable, Sendable, Equatable {
+    public let approvalRequestID: String
+    public let approve: Bool
+    public let reason: String?
+
+    public init(approvalRequestID: String, approve: Bool, reason: String? = nil) {
+        self.approvalRequestID = approvalRequestID
+        self.approve = approve
+        self.reason = reason
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case type
+        case approvalRequestID = "approval_request_id"
+        case approve
+        case reason
+    }
+
+    public func encode(to encoder: any Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode("mcp_approval_response", forKey: .type)
+        try container.encode(approvalRequestID, forKey: .approvalRequestID)
+        try container.encode(approve, forKey: .approve)
+        try container.encodeIfPresent(reason, forKey: .reason)
     }
 }
 
