@@ -1187,53 +1187,83 @@ public struct OpenAIResponseCodeInterpreterMemoryLimit: RawRepresentable, Expres
 
 public struct OpenAIResponseImageGenerationTool: Encodable, Sendable, Equatable {
     public let model: String?
+    public let action: OpenAIResponseImageGenerationAction?
     public let size: OpenAIResponseImageGenerationSize?
     public let quality: OpenAIResponseImageGenerationQuality?
+    public let inputFidelity: OpenAIResponseImageGenerationInputFidelity?
+    public let inputImageMask: OpenAIResponseImageGenerationInputImageMask?
     public let outputFormat: OpenAIResponseImageGenerationOutputFormat?
     public let background: OpenAIResponseImageGenerationBackground?
     public let moderation: OpenAIResponseImageGenerationModeration?
     public let outputCompression: Int?
+    public let partialImages: Int?
 
     public init(
         model: String? = nil,
+        action: OpenAIResponseImageGenerationAction? = nil,
         size: OpenAIResponseImageGenerationSize? = nil,
         quality: OpenAIResponseImageGenerationQuality? = nil,
+        inputFidelity: OpenAIResponseImageGenerationInputFidelity? = nil,
+        inputImageMask: OpenAIResponseImageGenerationInputImageMask? = nil,
         outputFormat: OpenAIResponseImageGenerationOutputFormat? = nil,
         background: OpenAIResponseImageGenerationBackground? = nil,
         moderation: OpenAIResponseImageGenerationModeration? = nil,
-        outputCompression: Int? = nil
+        outputCompression: Int? = nil,
+        partialImages: Int? = nil
     ) {
         self.model = model
+        self.action = action
         self.size = size
         self.quality = quality
+        self.inputFidelity = inputFidelity
+        self.inputImageMask = inputImageMask
         self.outputFormat = outputFormat
         self.background = background
         self.moderation = moderation
         self.outputCompression = outputCompression
+        self.partialImages = partialImages
     }
 
     private enum CodingKeys: String, CodingKey {
         case type
         case model
+        case action
         case size
         case quality
+        case inputFidelity = "input_fidelity"
+        case inputImageMask = "input_image_mask"
         case outputFormat = "output_format"
         case background
         case moderation
         case outputCompression = "output_compression"
+        case partialImages = "partial_images"
     }
 
     public func encode(to encoder: any Encoder) throws {
         var container = encoder.container(keyedBy: CodingKeys.self)
         try container.encode("image_generation", forKey: .type)
         try container.encodeIfPresent(model, forKey: .model)
+        try container.encodeIfPresent(action, forKey: .action)
         try container.encodeIfPresent(size, forKey: .size)
         try container.encodeIfPresent(quality, forKey: .quality)
+        try container.encodeIfPresent(inputFidelity, forKey: .inputFidelity)
+        try container.encodeIfPresent(inputImageMask, forKey: .inputImageMask)
         try container.encodeIfPresent(outputFormat, forKey: .outputFormat)
         try container.encodeIfPresent(background, forKey: .background)
         try container.encodeIfPresent(moderation, forKey: .moderation)
         try container.encodeIfPresent(outputCompression, forKey: .outputCompression)
+        try container.encodeIfPresent(partialImages, forKey: .partialImages)
     }
+}
+
+public struct OpenAIResponseImageGenerationAction: RawRepresentable, ExpressibleByStringLiteral, Encodable, Sendable, Equatable, Hashable {
+    public let rawValue: String
+    public init(rawValue: String) { self.rawValue = rawValue }
+    public init(stringLiteral value: String) { rawValue = value }
+    public func encode(to encoder: any Encoder) throws { var container = encoder.singleValueContainer(); try container.encode(rawValue) }
+    public static let generate = Self(rawValue: "generate")
+    public static let edit = Self(rawValue: "edit")
+    public static let auto = Self(rawValue: "auto")
 }
 
 public struct OpenAIResponseImageGenerationSize: RawRepresentable, ExpressibleByStringLiteral, Encodable, Sendable, Equatable, Hashable {
@@ -1256,6 +1286,30 @@ public struct OpenAIResponseImageGenerationQuality: RawRepresentable, Expressibl
     public static let low = Self(rawValue: "low")
     public static let medium = Self(rawValue: "medium")
     public static let high = Self(rawValue: "high")
+}
+
+public struct OpenAIResponseImageGenerationInputFidelity: RawRepresentable, ExpressibleByStringLiteral, Encodable, Sendable, Equatable, Hashable {
+    public let rawValue: String
+    public init(rawValue: String) { self.rawValue = rawValue }
+    public init(stringLiteral value: String) { rawValue = value }
+    public func encode(to encoder: any Encoder) throws { var container = encoder.singleValueContainer(); try container.encode(rawValue) }
+    public static let high = Self(rawValue: "high")
+    public static let low = Self(rawValue: "low")
+}
+
+public struct OpenAIResponseImageGenerationInputImageMask: Encodable, Sendable, Equatable {
+    public let fileID: String?
+    public let imageURL: String?
+
+    public init(fileID: String? = nil, imageURL: String? = nil) {
+        self.fileID = fileID
+        self.imageURL = imageURL
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case fileID = "file_id"
+        case imageURL = "image_url"
+    }
 }
 
 public struct OpenAIResponseImageGenerationOutputFormat: RawRepresentable, ExpressibleByStringLiteral, Encodable, Sendable, Equatable, Hashable {

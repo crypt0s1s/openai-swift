@@ -407,22 +407,35 @@ struct OpenAIResponsesTests {
     func imageGenerationToolEncodesOptionsWithSnakeCaseKeys() throws {
         let object = try encodedJSONObject(OpenAIResponseTool.imageGeneration(OpenAIResponseImageGenerationTool(
             model: "gpt-image-1",
+            action: .edit,
             size: .square,
             quality: .high,
+            inputFidelity: .high,
+            inputImageMask: OpenAIResponseImageGenerationInputImageMask(
+                fileID: "file_mask",
+                imageURL: "https://example.com/mask.png"
+            ),
             outputFormat: .webp,
             background: .transparent,
             moderation: .low,
-            outputCompression: 80
+            outputCompression: 80,
+            partialImages: 3
         )))
 
         #expect(object["type"] as? String == "image_generation")
         #expect(object["model"] as? String == "gpt-image-1")
+        #expect(object["action"] as? String == "edit")
         #expect(object["size"] as? String == "1024x1024")
         #expect(object["quality"] as? String == "high")
+        #expect(object["input_fidelity"] as? String == "high")
+        let mask = try #require(object["input_image_mask"] as? [String: Any])
+        #expect(mask["file_id"] as? String == "file_mask")
+        #expect(mask["image_url"] as? String == "https://example.com/mask.png")
         #expect(object["output_format"] as? String == "webp")
         #expect(object["background"] as? String == "transparent")
         #expect(object["moderation"] as? String == "low")
         #expect(object["output_compression"] as? Int == 80)
+        #expect(object["partial_images"] as? Int == 3)
     }
 
     @Test
