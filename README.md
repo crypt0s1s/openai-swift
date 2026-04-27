@@ -6,6 +6,13 @@ This package is currently focused on the API surface needed by the companion
 Swift Agents SDK, while remaining usable as a standalone OpenAI client. It is
 experimental and not an official OpenAI SDK.
 
+## Status and Disclaimer
+
+This package was built quickly to explore a Swift-native implementation that
+matches OpenAI SDK functionality closely enough for experimentation. It has not
+been hardened for production use, and no functionality, compatibility, or API
+stability is guaranteed. Use it at your own risk.
+
 ## Features
 
 - Responses API, including streaming and stream accumulation
